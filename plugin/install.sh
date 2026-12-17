@@ -1,7 +1,7 @@
 #!/bin/bash
 # C-747: copy the two Hermes plugins into Hermes's plugins folder (a copy, never a link: an edit in this checkout must
 # not change the live agent until it is installed again). Writes nothing else -- the config, the memory move and the
-# restart are in seer/hermes/README.md, "Hermes by level".
+# restart are in README.md, "Hermes by level".
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 dest="${HERMES_HOME:-$HOME/.hermes}/plugins"

@@ -3,7 +3,7 @@
 *The write-up HERMES.md 8 step 8 asked for: every place a plugin can attach in Hermes Agent v0.13.0
 (`hermes_cli/plugins.py`), what we built on each, and what else they open. Nothing in section 4 is decided.*
 
-Our two plugins are `seer/hermes/plugin/daemons_levels` (the hooks, the email adapter) and `daemons_pools` (memory).
+Our two plugins are `plugin/daemons_levels` (the hooks, the email adapter) and `daemons_pools` (memory).
 There are two because Hermes runs a memory provider in a mode where its hooks do nothing.
 
 ## 1. Hooks
@@ -30,7 +30,7 @@ A hook is a function Hermes calls at one moment. **Can** says what its answer ch
 |---|---|---|
 | `register_platform` | a place Hermes talks | `post.py`: email (C-769) |
 | `memory.provider` | what a chat remembers; one only | `daemons_pools` (C-746) |
-| an MCP server in `config.yaml` (no plugin) | tools | `seer/hermes/daemons_mcp.py`: meetings and tickets |
+| an MCP server in `config.yaml` (no plugin) | tools | `daemons_mcp.py`: meetings and tickets |
 | `register_tool` | a tool inside Hermes | not used: an MCP server also serves other programs |
 | `register_command`, `register_cli_command` | a `/command`, a `hermes` subcommand | not used: our commands are plain words |
 | `register_context_engine` | how a long chat is shortened; one only | not used |

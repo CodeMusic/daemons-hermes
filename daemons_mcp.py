@@ -23,7 +23,7 @@ stops at once.
 
 Settings, from the environment: DAEMONS_HUB (default http://daemons-hearth:4730), DAEMONS_REPO (default
 ~/Projects/DAEMONS, for its origin/main's tools/tickets.py), DAEMONS_HERMES_KEYFILE (default ~/.hermes/daemons-companion.json).
-Nothing personal is written in this file: it is public (CodeMusic/daemons-companion).
+Nothing personal is written in this file: it is public (CodeMusic/daemons-hermes).
 """
 from __future__ import annotations
 

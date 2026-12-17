@@ -1,4 +1,4 @@
-"""C-748: the command matcher. The table is hub DEFAULT_COMMANDS (server/src/damagotchi/hermesbook.ts), copied."""
+"""C-748: the command matcher. The table is hub DEFAULT_COMMANDS (daemons-companion server/src/damagotchi/hermesbook.ts), copied."""
 import copy
 
 from daemons_levels import commands

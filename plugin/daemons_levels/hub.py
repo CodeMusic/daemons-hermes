@@ -1,6 +1,6 @@
 """C-745: a small client for the companion hub's /api/hermes/* routes (stdlib only).
 
-Authentication is copied from seer/hermes/daemons_mcp.py: the hub's key is a phone's key made by pairing, kept in
+Authentication is copied from daemons_mcp.py: the hub's key is a phone's key made by pairing, kept in
 ~/.hermes/daemons-companion.json as {"token": ...} and sent as `authorization: Bearer <token>`.
 
 Fail closed: `who` answers from a cache for `ttl` seconds; when the hub cannot be reached it may still answer from an

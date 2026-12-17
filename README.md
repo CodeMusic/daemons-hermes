@@ -4,6 +4,16 @@
 thinks with the Tiiny, through roverbyteseer's LiteLLM. `daemons_mcp.py` is the one door it has into the household's
 DAEMONS: an MCP server over stdio, with no dependencies beyond Python 3.9.
 
+| Here | What it is |
+|---|---|
+| `daemons_mcp.py` | the MCP server, and the morning brief's words |
+| `daemons_brief.py` | the brief's job, copied into `~/.hermes/scripts/` |
+| `plugin/` | the two plugins (who may text, each chat's memory), their installer and tests |
+| `docs/` | the design: [HERMES](docs/HERMES.md), [the plugins](docs/HERMES-PLUGINS.md), and the plans it was built from |
+
+The hub's half (`/api/hermes/*`, the HERMES book) is in [daemons-companion](https://github.com/CodeMusic/daemons-companion),
+where this code lived until 16 December 2026. DAEMONS is said DAY-mons.
+
 ## What it can do
 
 | tool | what it does | changes anything? |
@@ -25,7 +35,7 @@ or a message sent on your behalf. Nothing personal goes into a ticket.
 1. **Pair it with the hub**, once: make a PAIR code on the hub (THE ENGINE ROOM, or the app's pairing), then on
    roverbyteseer:
    ```sh
-   python3 seer/hermes/daemons_mcp.py pair 123456
+   python3 daemons_mcp.py pair 123456
    ```
    Its own key is kept in `~/.hermes/daemons-companion.json` (0600), outside every repository. Forget **Hermes** in the
    hub's paired list to stop it at once.
@@ -33,9 +43,9 @@ or a message sent on your behalf. Nothing personal goes into a ticket.
    `lane-hermes`, and its key as `REDMINE_KEY_HERMES=` in `~/.redmine.env`.
 3. **Register it with Hermes**, then restart Hermes's gateway:
    ```sh
-   hermes mcp add daemons --command python3 --args "$HOME/Projects/daemons-companion/seer/hermes/daemons_mcp.py"
+   hermes mcp add daemons --command python3 --args "$HOME/Projects/daemons-hermes/daemons_mcp.py"
    ```
-4. Check what it can reach: `python3 seer/hermes/daemons_mcp.py check`.
+4. Check what it can reach: `python3 daemons_mcp.py check`.
 
 Settings, from the environment: `DAEMONS_HUB` (default `http://daemons-hearth:4730`), `DAEMONS_REPO` (default
 `~/Projects/DAEMONS`, for `tools/tickets.py` as its `origin/main` has it, copied to `~/.hermes/daemons-tools`), `DAEMONS_HERMES_KEYFILE`. Its log is `~/.hermes/logs/daemons-mcp.log`.
@@ -50,8 +60,8 @@ failing closed when the hub cannot answer) and `plugin/daemons_pools` (each chat
 **Install** (on the machine Hermes runs on, after the hub is deployed with `/api/hermes/*`):
 
 1. Back up `~/.hermes/config.yaml`, `~/.hermes/.env` and `~/.hermes/memories/`.
-2. `seer/hermes/plugin/install.sh` (copies both plugins into `~/.hermes/plugins/`).
-3. `python3 seer/hermes/plugin/move_memory.py --write` (Hermes's own memory into the Owner's pool, a backup kept).
+2. `plugin/install.sh` (copies both plugins into `~/.hermes/plugins/`).
+3. `python3 plugin/move_memory.py --write` (Hermes's own memory into the Owner's pool, a backup kept).
 4. In `config.yaml`: `memory.memory_enabled: false`, `memory.user_profile_enabled: false`,
    `memory.provider: daemons_pools`, `memory.nudge_interval: 0`, `skills.creation_nudge_interval: 0`, and
    `daemons_levels` under `plugins.enabled`. In `.env`: `DAEMONS_LEVELS_MEDIA_DIRS` names ACE-Step's output folders.
@@ -68,7 +78,7 @@ one message, and stopping the new-daemon texts. **Updating**: deploy the hub fir
 aside, run `install.sh`, restart the gateway. To go back, put that copy in place and restart; the newer hub still serves
 the older plugin.
 
-**Email** (C-769; `docs/HERMES.md` 11): `python3 seer/hermes/plugin/mail_setup.py` takes an inbox's app password and tries
+**Email** (C-769; `docs/HERMES.md` 11): `python3 plugin/mail_setup.py` takes an inbox's app password and tries
 it, `--check` tries those it has, `--remove ADDRESS` takes one out. Restart the gateway after. With none, email is off.
 
 **The project's daemons** (C-767; `docs/HERMES.md` 13): `~/.daemons-text.json`, mode 0600, `{"key": "<64 random hex digits>",
@@ -80,11 +90,11 @@ commands work. Deleting it turns the rest off at once. What the Owner can text i
 Every day at 07:30 Hermes sends a text to its iMessage home chat (BlueBubbles): the day, the meetings since yesterday
 with their open action items, what is still open from earlier in the week, and the questions waiting on you in Redmine.
 **No model writes it**: `daemons_mcp.py brief` writes the words, and the job delivers them as they are (`--no-agent`), so
-nothing of a meeting goes to any model on the way (C-726). Try it with `python3 seer/hermes/daemons_mcp.py brief`.
+nothing of a meeting goes to any model on the way (C-726). Try it with `python3 daemons_mcp.py brief`.
 
 Set it up (once, on roverbyteseer):
 ```sh
-cp seer/hermes/daemons_brief.py ~/.hermes/scripts/
+cp daemons_brief.py ~/.hermes/scripts/
 hermes cron create "30 7 * * *" --name "DAEMONS morning brief" --script daemons_brief.py --no-agent --deliver bluebubbles
 ```
 `hermes cron list` shows it; `hermes cron pause <id>` stops it.

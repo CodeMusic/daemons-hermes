@@ -1,6 +1,6 @@
 # HERMES — texting a daemon, by level (design)
 
-*Design, 2026-12-04; approved by the owner 2026-12-05. Approach A. Builds on `docs/TEXTING.md`'s store and door; for texts reaching
+*Design, 2026-12-04; approved by the owner 2026-12-05. Approach A. Builds on daemons-companion's `docs/TEXTING.md`, its store and door; for texts reaching
 Hermes it replaces TEXTING's switchboard (3.4, 4.1–4.4) with RoverByte's PERSPECTIVE (section 7). Nothing in this file names a person, a number or a key: this repository is public.*
 
 ## 1. Why
@@ -59,7 +59,7 @@ transcripts), so nothing from the old pool rides on. *(My call.)*
 
 ```
  iMessage ─▶ BlueBubbles ─▶ Hermes gateway (roverbyteseer)
-                              │  two plugins (code in seer/hermes/plugin/): daemons-levels (hooks) and daemons-pools
+                              │  two plugins (code in plugin/)            : daemons-levels (hooks) and daemons-pools
                               │  (memory provider) -- Hermes runs a memory-provider plugin in a mode where hooks do nothing
                               │   pre_gateway_dispatch ── who is this? ──▶ hub  /api/hermes/*   (cached 60 s)
                               │      unknown  → hold as a REQUEST, no reply (or one polite line, type setting)
@@ -267,7 +267,7 @@ this does for guests; the owner's own still need deciding there). Replaces C-732
 
 ## 10. Left to the builder
 
-Endpoint shapes and storage on the hub; the plugin's file layout (inside `seer/hermes/plugin/`, copied or linked into
+Endpoint shapes and storage on the hub; the plugin's file layout (inside `plugin/`, copied or linked into
 `~/.hermes/plugins/` by a small install script); caching; the exact fuzzy-match method; image scaling; how the plugin
 reaches the gateway's BlueBubbles adapter to send an attachment; tests (the hub's with vitest as today; the plugin's
 with pytest against fake events).
@@ -275,7 +275,7 @@ with pytest against fake events).
 ## 11. Email (C-769)
 
 *The owner, 2026-12-06: family may email RoverByte as well as text it; it watches two inboxes and answers only people on
-the list.* Built in `seer/hermes/plugin/daemons_levels/`: `mail.py` (reading and proving letters), `post.py` (the adapter).
+the list.* Built in `plugin/daemons_levels/`: `mail.py` (reading and proving letters), `post.py` (the adapter).
 
 - **Who is answered**: the people in the hub's HERMES book, whose handles may be email addresses. Everyone else is
   passed over without a word, and not kept as a request: a spammed inbox would fill the list.
@@ -294,7 +294,7 @@ the list.* Built in `seer/hermes/plugin/daemons_levels/`: `mail.py` (reading and
   before any plugin is asked. The door refuses it, should it ever be turned on. *The hub reading the mail* would put the
   inbox's passwords on a second machine.
 
-**Turning it on**: an app password for each inbox, entered by the owner in `seer/hermes/plugin/mail_setup.py`; then
+**Turning it on**: an app password for each inbox, entered by the owner in `plugin/mail_setup.py`; then
 restart Hermes. **Off**: `mail_setup.py --remove ADDRESS`, restart.
 
 ## 12. People, profiles and memories (proposed, DRAFT 2026-12-06; nothing built, not yet approved)

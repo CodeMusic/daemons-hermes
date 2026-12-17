@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """C-769: give Rover an inbox (docs/HERMES.md 11). Run it yourself, in a terminal, on the machine Hermes runs on:
 
-    python3 seer/hermes/plugin/mail_setup.py            add or change an inbox
-    python3 seer/hermes/plugin/mail_setup.py --check    can each be read, and does its service say who wrote each letter?
-    python3 seer/hermes/plugin/mail_setup.py --remove ADDRESS
+    python3 plugin/mail_setup.py            add or change an inbox
+    python3 plugin/mail_setup.py --check    can each be read, and does its service say who wrote each letter?
+    python3 plugin/mail_setup.py --remove ADDRESS
 
 The password is an APP password, made for this alone and never shown: Google account > Security > App passwords; Apple
 account > Sign-In and Security > App-Specific Passwords. It is kept in ~/.hermes/daemons_mail.json, readable by you alone.
