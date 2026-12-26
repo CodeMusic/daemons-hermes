@@ -274,11 +274,31 @@ def test_the_book_answers_only_to_its_key(w, served):
     assert served("/people")[0] == 200 and served("/people", k="no")[0] == 401 and served("/people/set", {"out": False}, k="")[0] == 401
     assert w.p.why(KIM) is None
     assert served("/people/set", {"id": "k", "in": False})[1]["people"][0]["in"] is False
-    assert served("/people/may", {"to": KIM, "how": "in"}) == (200, {"may": False, "why": p.NOT_LET})
+    assert served("/people/may", {"to": KIM, "how": "in"}) == (200, {"may": False, "why": p.NOT_LET, "wait": False})
     assert served("/people/may", {"to": SAM, "how": "start"}) == (200, {"may": True})
     assert [served(*a)[0] for a in (("/people/may", {"to": SAM}), ("/people/set", b"{"), ("/people/set", b"[]"), ("/other", {"a": 1}), ("/other",))] == [400, 400, 400, 404, 404]
     w.cards = None
     assert served("/people")[0] == 503
+
+
+def test_a_no_that_is_only_for_now_says_so(w, served):
+    assert served("/people/may", {"to": OUT, "how": "in"})[1] == {"may": False, "why": p.NO_CARD, "wait": False}
+    w.p.set({"out": False})
+    assert served("/people/may", {"to": KIM2, "how": "in"})[1] == {"may": False, "why": p.OFF, "wait": True}
+    assert served("/people/may", {"to": ME, "how": "start"})[1] == {"may": True}
+    w.p.set({"out": True})
+    w.cards = None
+    assert served("/people/may", {"to": KIM2, "how": "in"})[1]["wait"] is True
+
+
+def test_a_picked_card_gives_its_first_email(w, served):
+    w.cards.append(Card("t", "Two", "Friend", ("old@example.com", "new@example.com")))
+    w.skip = {"old@example.com"}
+    assert served("/people/emails", {"ids": ["k", "t", "k"]}) == (200, {"emails": [{"id": "k", "email": KIM2}, {"id": "t", "email": "new@example.com"}]})
+    assert served("/people/emails", {"ids": ["k"]}, k="no")[0] == 401
+    assert [served("/people/emails", b)[0] for b in ({"ids": ["s"]}, {"ids": ["gone"]}, {"ids": []}, {"ids": "k"}, {"ids": ["k"] * 11}, {"ids": [1]})] == [409, 404, 400, 400, 400, 400]
+    w.cards = None
+    assert served("/people/emails", {"ids": ["k"]})[0] == 503
 
 
 def test_a_key_others_can_read_opens_nothing(w, tmp_path):
