@@ -226,7 +226,7 @@ def register(ctx) -> None:
         _DOOR.contacts = Contacts(_DOOR.hub, default_contacts_path(default_home()), owners=lambda: set(door.owners), after=door.kick)
     if _DOOR.people is None:
         door = _DOOR                                            # C-841: who may be written to, asked at the last door
-        book = people.People(people.default_people_path(default_home()), owners=lambda: set(door.owners), skip=door.contacts.skipped,
+        book = people.People(people.default_people_path(default_home()), owners=lambda: set(door.owners) | people.home(), skip=door.contacts.skipped,
                              after=door.contacts.soon, types=lambda: _types_of(door.hub))
         door.contacts.merged, _DOOR.people = book.merged, book
     cls = _bluebubbles_class()

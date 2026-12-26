@@ -69,6 +69,13 @@ def keyfile(env=None) -> Path:
     return Path(env.get("DAEMONS_PEOPLE_KEY") or Path.home() / ".daemons-people.json")
 
 
+def home(env=None) -> set[str]:
+    """Hermes's own home chat, where its timed messages go: the owner set it on this Mac, as they did their own handles.
+    A group is not one: everyone in it needs a card, as in any other."""
+    raw = ((os.environ if env is None else env).get("BLUEBUBBLES_HOME_CHANNEL") or "").strip()
+    return set() if not raw or ";+;" in raw else {raw.split(";-;")[-1]}
+
+
 def masked(handle: str) -> dict:
     if "@" in handle:
         name, _, at = handle.partition("@")

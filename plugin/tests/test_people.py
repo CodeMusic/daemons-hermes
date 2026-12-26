@@ -193,6 +193,11 @@ def test_every_text_passes_the_last_door(w):
     assert not run(a.send(f"iMessage;-;{KIM}", "hi")).success and run(a.send(f"iMessage;-;{ME}", "hi")).success
 
 
+def test_hermes_own_home_chat_is_the_owners_choice():
+    assert p.home({"BLUEBUBBLES_HOME_CHANNEL": f"iMessage;-;{ME}"}) == {ME} and p.home({"BLUEBUBBLES_HOME_CHANNEL": " rover@example.com "}) == {"rover@example.com"}
+    assert p.home({}) == set() and p.home({"BLUEBUBBLES_HOME_CHANNEL": "iMessage;+;chat1"}) == set()
+
+
 def test_a_group_needs_everyone_in_it(w):
     for parts, ok in (([KIM, SAM, ME], True), ([KIM, OUT], False), ([], False)):
         A = adapter(parts)
@@ -364,6 +369,8 @@ def test_register_puts_the_check_on_and_opens_the_book_only_in_a_gateway(tmp_pat
     ctx = type("C", (), {"register_hook": lambda *a: None})()
     d.register(ctx)
     assert d._DOOR.guests_refused is None and hasattr(A._api_post, "_daemons_people") and opened == []
+    monkeypatch.setenv("BLUEBUBBLES_HOME_CHANNEL", "rover@example.com")
+    assert d._DOOR.people.why("rover@example.com") is None and d._DOOR.people.why(OUT) is not None
     assert d._DOOR.people.path == tmp_path / "home" / "plugins" / "daemons_levels" / "people.json"
     d.open_book(["hermes", "chat"])
     assert opened == []

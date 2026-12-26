@@ -81,7 +81,7 @@ the older plugin.
 **Who may be written to** (C-841; `plugin/daemons_levels/people.py`): the Contacts app on this Mac is the only list. Every text,
 file and email Hermes sends is checked just before it goes: the person must have a card holding that very number or email, and
 nothing in EUDAIMONIA's SETTINGS: PEOPLE may say no. Contacts that can't be read mean nothing is sent; the Owner's own handles
-always work. Somebody the hub knows but no card holds is not read or answered. What was narrowed is in `people.json`, beside
+and Hermes's home chat (`BLUEBUBBLES_HOME_CHANNEL`) always work. Somebody the hub knows but no card holds is not read or answered. What was narrowed is in `people.json`, beside
 `contacts.json`. The gateway answers EUDAIMONIA on `127.0.0.1:4797`, with the key it makes itself in `~/.daemons-people.json`
 (0600). Deleting that file and restarting the gateway makes a new key.
 
