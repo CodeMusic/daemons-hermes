@@ -87,6 +87,12 @@ and Hermes's home chat (`BLUEBUBBLES_HOME_CHANNEL`) always work, with ALL MESSAG
 (0600). Deleting that file and restarting the gateway makes a new key. D-MAIL asks it too, before each email (`/people/may`), and for the
 email on a card picked there (`/people/emails`, C-844).
 
+**A chat in FIELDS with somebody from the contacts** (E-179; `plugin/daemons_levels/rooms.py`): FIELDS asks at the same address to text them
+(`/rooms/say`), and the first text says what it is. While it is open, what that person texts goes to FIELDS (`/rooms/heard`) and not to RoverByte,
+unless it begins with "Rover"; STOP leaves it. It closes when the owner closes it, or after a day with nothing said. Nothing they said to
+RoverByte goes there. The open chats are in `rooms.json`, beside `people.json`. It is one person for now: BlueBubbles says its Private API helper
+isn't connected on this Mac, and a new group text needs that.
+
 **Email** (C-769; `docs/HERMES.md` 11): `python3 plugin/mail_setup.py` takes an inbox's app password and tries
 it, `--check` tries those it has, `--remove ADDRESS` takes one out. Restart the gateway after. With none, email is off.
 

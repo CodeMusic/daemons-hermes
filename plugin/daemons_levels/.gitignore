@@ -14,3 +14,6 @@ contacts-kept/
 # C-841: what was narrowed in SETTINGS: PEOPLE, against card ids: private, never committed
 people.json
 people.json.tmp
+# E-179: the chats open in FIELDS with somebody from the contacts: private, never committed
+rooms.json
+rooms.json.tmp

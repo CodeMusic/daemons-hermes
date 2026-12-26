@@ -382,8 +382,8 @@ def test_register_puts_the_check_on_and_opens_the_book_only_in_a_gateway(tmp_pat
     monkeypatch.setattr(d, "_read_hermes_config", lambda: {"memory": {"nudge_interval": 0}, "skills": {"creation_nudge_interval": 0}})
     for name in ("_DOOR", "_GATE", "_MEDIA", "_FORMS", "_BOOK"):
         monkeypatch.setattr(d, name, None)
-    opened = []
-    monkeypatch.setattr(d.people, "serve", lambda x: opened.append(x) or "open")
+    opened, joined = [], []
+    monkeypatch.setattr(d.people, "serve", lambda x, rooms=None: opened.append(x) or joined.append(rooms) or "open")
     A = adapter()
     monkeypatch.setattr(d, "_bluebubbles_class", lambda: A)
     ctx = type("C", (), {"register_hook": lambda *a: None})()
@@ -395,6 +395,7 @@ def test_register_puts_the_check_on_and_opens_the_book_only_in_a_gateway(tmp_pat
     d.open_book(["hermes", "chat"])
     assert opened == []
     d.open_book(["main.py", "gateway", "run", "--replace"])
+    assert joined == [d._DOOR.rooms] and d._DOOR.rooms.people is d._DOOR.people          # E-179
     d.open_book(["main.py", "gateway", "run", "--replace"])
     assert opened == [d._DOOR.people]
     monkeypatch.setattr(d, "_bluebubbles_class", lambda: type("Moved", (), {}))
