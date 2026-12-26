@@ -466,6 +466,8 @@ class Door:
             members = self._group_members(event, gateway)
             if members is None:
                 return _skip("group members not known yet")
+            if self.rooms is not None and self._in_room(event, gateway, sender, members):       # C-846
+                return _skip("a chat open in FIELDS")
         w = self.answer(sender, src.chat_id, members)
         if w is None:
             return _skip("hub unreachable")
@@ -494,14 +496,15 @@ class Door:
         self._hold_off_loop(event, gateway, sender, members, is_group)
         return HELD
 
-    def _in_room(self, event, gateway, sender: str) -> bool:
+    def _in_room(self, event, gateway, sender: str, members=None) -> bool:
         """E-179: is this for a chat open in FIELDS? It needs their card and tick, and no hub: nothing here answers it."""
-        if self.people is None or self.people.why(sender, "in"):
+        if self.people is None or self.people.why([sender, *(members or ())], "in"):
             return False                    # so the rest of the door says why, as ever
-        did = self.rooms.catch(sender, event.text or "", bool(getattr(event, "media_urls", None)))
+        did = self.rooms.catch(sender, event.text or "", bool(getattr(event, "media_urls", None)),
+                               event.source.chat_id if members is not None else None)
         if did == "left":
-            from .rooms import LEFT
-            self._send(gateway, event.source, LEFT)
+            from .rooms import LEFT, STOPPED
+            self._send(gateway, event.source, LEFT if members is None else STOPPED)
         return did is not None
 
     def _form_name(self, chat: str) -> str | None:

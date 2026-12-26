@@ -261,3 +261,102 @@ def test_every_text_still_passes_the_last_door(w, tmp_path):
     no(w, 502)
     w.rooms.close({"room": "00000000-0000-4000-8000-00000000000a"})
     assert len(a.went) == 2
+
+
+BAND, PAIR, ODD = "any;+;chat01", "any;+;chat02", "any;+;chat03"
+
+
+@pytest.fixture
+def g(w):
+    """RoverByte in three groups, one with somebody who has no card; the real sending, behind the real last door."""
+    w.chats = {BAND: ["The Band", [KIM, SAM, ME], 300], PAIR: [None, [KIM2, SAM], 200], ODD: ["Odd", [KIM, "+16135550199"], 400],
+               "any;+;chat04": [None, [ME], 500], f"any;-;{KIM}": [None, [KIM], 600]}
+
+    class Ad(adapter()):
+        async def _api_post(self, path, payload):
+            if path == "/api/v1/chat/query":
+                return {"data": [{"guid": k, "displayName": n, "participants": [{"address": a} for a in hs], "lastMessage": {"dateCreated": d}}
+                                 for k, (n, hs, d) in w.chats.items()]}
+            return await super()._api_post(path, payload)
+
+        async def get_chat_info(self, guid):
+            return {"participants": w.chats[guid][1]}
+    assert p.install(Ad, w.people)
+    w.ad = Ad()
+    w.rooms.send = texting.send
+    w.rooms.here(w.ad, w.loop)
+    w.id = {x["name"]: x["id"] for x in w.rooms.groups({})["groups"]}
+    w.told = lambda: [(x[1]["chatGuid"], x[1]["message"]) for x in w.ad.went]
+    return w
+
+
+def test_the_groups_roverbyte_is_in_the_last_used_first(g):
+    got = g.rooms.groups({})["groups"]
+    assert [(x["name"], x["people"], x["may"]) for x in got] == [
+        ("Odd", ["Kim Example", r.UNKNOWN], False), ("The Band", ["Kim Example", "Sam Example"], True), ("Kim Example, Sam Example", ["Kim Example", "Sam Example"], True)]
+    assert "chat0" not in json.dumps(got) and "555" not in json.dumps(got)          # neither its guid nor a number
+    g.people.set({"id": "s", "in": False})
+    assert [x["may"] for x in g.rooms.groups({})["groups"]] == [False] * 3
+    g.rooms.adapter = None
+    with pytest.raises(p.Said) as e:
+        g.rooms.groups({})
+    assert e.value.status == 503
+
+
+def test_a_group_is_told_once_and_everyone_in_it_is_heard(g):
+    say(g, card=None, group=g.id["The Band"], daemons=["UPTIME"])
+    say(g, "two", card=None, group=g.id["The Band"])
+    assert g.told() == [(BAND, r.GROUP.format(who="Alex", with_=", with UPTIME, from the daemons") + "\nAlex: hi"), (BAND, "Alex: two")]
+    catch = g.rooms.catch
+    assert catch(KIM, "yes", chat=BAND) == catch(SAM, "me too", chat="chat01") == catch(ME, "from my phone", chat=BAND) == "kept"
+    assert catch(KIM, "elsewhere", chat=PAIR) is None and catch(KIM, "to Rover alone") is None and catch(SAM, "rover?", chat=BAND) is None
+    got = g.rooms.heard({"rooms": {A: 0}})["rooms"][A]["lines"]
+    assert [(x["who"], x["text"]) for x in got] == [("Kim Example", "yes"), ("Sam Example", "me too"), ("Alex", "from my phone")]
+    say(g, "ok", card=None)
+    assert g.told()[-1] == (BAND, "Alex: ok")                    # still the group, whoever wrote last
+
+
+def test_stop_from_anyone_closes_a_group(g):
+    say(g, card=None, group=g.id["The Band"])
+    assert g.rooms.catch(SAM, "STOP", chat=BAND) == "left"
+    got = g.rooms.heard({"rooms": {A: 0}})["rooms"][A]
+    assert (got["open"], got["why"], got["by"]) == (False, "left", "Sam Example")
+
+
+def test_who_is_in_a_group_is_asked_before_each_line(g):
+    say(g, card=None, group=g.id["The Band"])
+    g.chats[BAND][1].append("+16135550199")
+    assert "Not everyone in that group" in no(g, 409, card=None) and len(g.told()) == 1
+    g.chats[BAND][1] = []
+    assert "could not be read" in no(g, 409, card=None) and len(g.told()) == 1
+    g.chats[BAND][1] = [KIM, SAM]
+    say(g, "again", card=None)
+    assert "Not everyone" in no(g, 409, room=B, card=None, group=g.id["Odd"])
+    assert "another chat" in no(g, 409, room=B, card=None, group=g.id["The Band"])
+    assert "isn't in that group" in no(g, 404, room=B, card=None, group="x")
+    say(g, room=B)                                               # Kim alone, beside it
+    assert g.rooms.catch(KIM, "just us") == "kept" and [x["text"] for x in g.rooms.heard({"rooms": {A: 0}})["rooms"][A]["lines"]] == []
+
+
+def test_a_group_line_that_may_have_gone_is_looked_for_in_the_group(g, monkeypatch):
+    seen = {"data": [{"isFromMe": True, "dateCreated": 9e15, "text": "Alex: hi", "chats": [{"guid": f"any;-;{KIM}"}]}]}
+    a = SimpleNamespace(_api_post=lambda *x: asyncio.sleep(0, seen))
+    assert asyncio.run(texting._went(a, "", "Alex: hi", 0, BAND)) is None
+    seen["data"][0]["chats"] = [{"guid": BAND}]
+    assert asyncio.run(texting._went(a, "", "Alex: hi", 0, BAND)) is True
+
+
+def test_a_group_at_the_door(world, g):  # noqa: F811
+    d, hub, gw, sessions, _ = world
+    d.people, d.rooms = g.people, g.rooms
+    say(g, card=None, group=g.id["The Band"])
+    asked = []
+    d.answer = lambda *a: asked.append(a)
+    ev = lambda who, text, inside=(KIM, SAM): group(who, text, chat=BAND, participants=list(inside))
+    assert dispatch(d, gw, sessions, ev(KIM, "hello"))["reason"].endswith("a chat open in FIELDS") and asked == []
+    dispatch(d, gw, sessions, ev(KIM, "Rover, hi"))
+    dispatch(d, gw, sessions, ev(KIM, "with a stranger here", (KIM, SAM, "+16135550199")))
+    dispatch(d, gw, sessions, group(KIM, "another group", chat=PAIR, participants=[KIM, SAM]))
+    assert len(asked) == 3 and [x["text"] for x in g.rooms.heard({"rooms": {A: 0}})["rooms"][A]["lines"]] == ["hello"]
+    dispatch(d, gw, sessions, ev(SAM, "stop"))
+    assert gw.adapter.sent[-1] == (BAND, r.STOPPED)

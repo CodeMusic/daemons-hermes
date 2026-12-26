@@ -153,7 +153,7 @@ class Texting:
         return [("text", DRAFT.format(name=first, handle=handle, words=words))]
 
 
-async def _went(adapter, handle: str, words: str, since: float) -> bool | None:
+async def _went(adapter, handle: str, words: str, since: float, chat: str | None = None) -> bool | None:
     """Hermes says only that a send failed, and one that timed out may have gone: is it in their chat? None: can't tell.
     It is never sent again here."""
     try:
@@ -161,7 +161,7 @@ async def _went(adapter, handle: str, words: str, since: float) -> bool | None:
         mine = {}
         for m in got.get("data") or []:
             chats = [str(c.get("guid") or "").lower() for c in m.get("chats") or []]
-            if m.get("isFromMe") and (m.get("dateCreated") or 0) >= (since - 2) * 1000 and any(";-;" in g and g.split(";-;")[-1] == handle.lower() for g in chats):
+            if m.get("isFromMe") and (m.get("dateCreated") or 0) >= (since - 2) * 1000 and any(g == chat.lower() if chat else ";-;" in g and g.split(";-;")[-1] == handle.lower() for g in chats):
                 body = m.get("text") or "".join(str(a.get("string") or "") for a in m.get("attributedBody") or [])
                 mine.setdefault(" ".join(body.split()), m.get("error") or 0)
         parts = [" ".join(p.split()) for p in re.split(r"\n\s*\n", words) if p.strip()]      # each its own bubble
@@ -173,12 +173,14 @@ async def _went(adapter, handle: str, words: str, since: float) -> bool | None:
         return None
 
 
-async def send(adapter, handle: str, words: str):
+async def send(adapter, handle: str, words: str, chat: str | None = None):
     """To this person's own chat: True it went, False it did not, or what to ask (`settle`) when it may have. Never by the bare handle, which Hermes
-    may match to a group they are in."""
-    got = await adapter._api_post("/api/v1/chat/query", {"limit": 1000, "offset": 0, "with": ["participants"]})
-    chats = [c.get("guid") or "" for c in got.get("data") or []]
-    guid = next((g for g in chats if g.split(";-;")[-1].lower() == handle.lower() and ";-;" in g), None)
+    may match to a group they are in. With `chat`, a group's guid, to that group and nowhere else (C-846)."""
+    guid = chat
+    if guid is None:
+        got = await adapter._api_post("/api/v1/chat/query", {"limit": 1000, "offset": 0, "with": ["participants"]})
+        chats = [c.get("guid") or "" for c in got.get("data") or []]
+        guid = next((g for g in chats if g.split(";-;")[-1].lower() == handle.lower() and ";-;" in g), None)
     since = time.time()
     begun = people.STARTING.set("start")            # C-841: the last door asks whether the owner may start one
     try:
@@ -192,7 +194,7 @@ async def send(adapter, handle: str, words: str):
     if "connection attempts failed" in str(getattr(r, "error", "")).lower():
         return False                    # BlueBubbles was never reached
     log.warning("daemons_levels: Hermes said a text to a contact was not sent; looking whether it was")
-    return lambda: _went(adapter, handle, words, since)
+    return lambda: _went(adapter, handle, words, since, chat)
 
 
 async def settle(look, say, name: str, sleep=asyncio.sleep) -> None:
