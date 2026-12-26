@@ -82,8 +82,9 @@ def _kind(guid) -> str:
 class AttachmentGuard:
     """`owners`: a callable giving the owner handles now; `allowed`: a callable judging a path (media.path_inside)."""
 
-    def __init__(self, owners, allowed):
+    def __init__(self, owners, allowed, refused=None):
         self.owners = owners
+        self.refused = refused          # C-841: async (adapter, guid) -> why nothing may go to that chat, or None
         self.allowed = allowed
 
     async def target(self, adapter, chat_id, file_path):
@@ -96,6 +97,11 @@ class AttachmentGuard:
                 return None
             if owner_dm_guid(guid, self.owners()):
                 return guid
+            if self.refused is not None:
+                why = await self.refused(adapter, guid)
+                if why:
+                    log.warning("daemons_levels: withheld an attachment to %s: %s", _kind(guid), why)
+                    return None
             if isinstance(file_path, str) and self.allowed(file_path):
                 return guid
             log.warning("daemons_levels: withheld an attachment to %s: %s is outside the folders a guest may be "

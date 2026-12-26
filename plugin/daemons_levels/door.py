@@ -291,6 +291,7 @@ class Door:
         self.barked = self._load_barked()   # C-792: hub hash -> when it was barked at
         self.manners = None                 # C-792: register() sets it (manners.py), and the contacts (contacts.py)
         self.contacts = None
+        self.people = None                  # C-841: who may be written to (people.py); without it, as before
         self.notifier = None                # C-750: register() sets it; the sync loop calls it
         self._loop = None                   # the gateway's loop, noted from the dispatch hook
         self.version, self.last_ok, self.parked = None, clock(), False
@@ -338,6 +339,8 @@ class Door:
     def _bark(self, h: str | None, raw: str) -> bool:
         """C-792: may this stranger be barked at now? Once ever, and kept on disk before it is said. Only a whole number
         or an email: a bank's short code is not barked at."""
+        if self.people is not None:
+            return False                # C-841: nobody without a contact card is written to, not even this once
         if not h or not ("@" in raw or len(re.sub(r"\D", "", raw)) >= 7):
             return False
         now = time.time()
@@ -466,6 +469,9 @@ class Door:
         if _ok(w):
             if self.guests_refused:
                 return _skip(f"guests refused: {self.guests_refused}")    # no approval, no turn
+            why = self.people.why([sender, *(members or ())]) if self.people is not None else None
+            if why:
+                return _skip(f"could not be answered: {why}")             # C-841: so it is not read either
             if sender not in self.owners:
                 # a group's answer is the group's (its lowest level, its pool), never this person's own baseline:
                 # the sync sets that from their own answer (final review I5)

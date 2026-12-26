@@ -18,7 +18,7 @@ import threading
 import time
 import urllib.request
 
-from . import contacts
+from . import contacts, people
 from .commands import normalise
 
 log = logging.getLogger("daemons_levels.texting")
@@ -34,6 +34,7 @@ WHAT = "What should I say? Text 'text {name}: your words'"
 CANT = "I couldn't write that one. Text 'text {name}: your words' and I'll send them"
 WHICH = "Which one? {names}"
 SENT = "Sent to {name} 🐾"
+NOT_LET = "The settings don't let me text {name}. They're on EUDAIMONIA, under PEOPLE"
 NOT_SENT = "I couldn't send that to {name}"
 CHECKING = "Still checking that your text to {name} went. Don't send it again yet"
 UNSURE = "I'm not sure that went to {name}. Check Messages before you try again"
@@ -93,7 +94,8 @@ def tidy(words: str | None) -> str:
 
 
 class Texting:
-    def __init__(self, reader=contacts.read, skip=lambda: set(), writer=write, clock=time.monotonic):
+    def __init__(self, reader=contacts.read, skip=lambda: set(), writer=write, clock=time.monotonic, why=lambda handle, how: None):
+        self.why = why                              # C-841: people.py, so a no is said before a line is written
         self.reader, self.skip, self.writer, self.clock = reader, skip, writer, clock
         self._waiting: dict[str, tuple] = {}        # chat -> (when, name, handle, words)
         self._lock = threading.Lock()
@@ -134,6 +136,8 @@ class Texting:
         if len(to) > 1:
             return [("text", WHICH.format(names=", ".join(sorted({c.name for c in to.values()}))))]
         (handle, card), = to.items()
+        if self.why(handle, "start"):
+            return [("text", NOT_LET.format(name=card.name))]
         first = card.name if asked[0].lower().startswith(card.name.lower()) else card.name.split()[0]
         if after.lstrip().startswith(":"):
             words = after.lstrip()[1:].strip()[:MOST]
@@ -176,9 +180,15 @@ async def send(adapter, handle: str, words: str):
     chats = [c.get("guid") or "" for c in got.get("data") or []]
     guid = next((g for g in chats if g.split(";-;")[-1].lower() == handle.lower() and ";-;" in g), None)
     since = time.time()
-    r = await (adapter.send(guid, words) if guid else adapter._create_chat_for_handle(handle, words))
+    begun = people.STARTING.set("start")            # C-841: the last door asks whether the owner may start one
+    try:
+        r = await (adapter.send(guid, words) if guid else adapter._create_chat_for_handle(handle, words))
+    finally:
+        people.STARTING.reset(begun)
     if getattr(r, "success", False) is True:
         return True
+    if people.HELD in str(getattr(r, "error", "")):
+        return False                    # the last door said no: it never left
     if "connection attempts failed" in str(getattr(r, "error", "")).lower():
         return False                    # BlueBubbles was never reached
     log.warning("daemons_levels: Hermes said a text to a contact was not sent; looking whether it was")
