@@ -401,7 +401,8 @@ def _handler(people, key: str):
             self._do(people.view if self.path == "/people" else self._none)
 
         def do_POST(self):
-            work = {"/people/set": people.set, "/people/add": people.add, "/people/may": lambda b: may(people, b)}.get(self.path)
+            work = {"/people/set": people.set, "/people/add": people.add, "/people/may": lambda b: may(people, b),
+                    "/people/emails": lambda b: emails(people, b)}.get(self.path)
             self._do(lambda: work(self._body()) if work else self._none())
     return Handler
 
@@ -411,7 +412,27 @@ def may(people, b: dict) -> dict:
     if not isinstance(b.get("to"), str) or b.get("how") not in TICKS:
         raise Said("Ask with to, and how: in, start or ask.")
     why = people.why(b["to"], b["how"])
-    return {"may": why is None, **({"why": why} if why else {})}
+    # wait: the no is not about them, so what they wrote is still to be read once it passes
+    return {"may": why is None, **({"why": why, "wait": why in (OFF, UNREAD, UNKEPT)} if why else {})}
+
+
+def emails(people, b: dict) -> dict:
+    """The email each picked card is written to: the first it holds. For D-MAIL, which sends by its own program (C-844)."""
+    ids = b.get("ids")
+    if not isinstance(ids, list) or not 1 <= len(ids) <= 10 or not all(isinstance(i, str) for i in ids):
+        raise Said("Ask with ids: one to ten cards.")
+    got, skip = people.book(), people.skip()
+    if got is None:
+        raise Said("The Contacts app on that Mac could not be read, so nobody can be picked.", 503)
+    cards, out = {c.id: c for c in got[0]}, []
+    for i in dict.fromkeys(ids):
+        if i not in cards:
+            raise Said("That person isn't in the contacts now.", 404)
+        email = next((h for h in cards[i].handles if "@" in h and h not in skip), None)
+        if email is None:
+            raise Said(f"There is no email on {cards[i].name}'s card.", 409)
+        out.append({"id": i, "email": email})
+    return {"emails": out}
 
 
 def serve(people, path: Path | None = None, port: int = PORT):

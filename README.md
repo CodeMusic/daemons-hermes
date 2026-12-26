@@ -84,7 +84,8 @@ nothing in EUDAIMONIA's SETTINGS: PEOPLE may say no. Contacts that can't be read
 and Hermes's home chat (`BLUEBUBBLES_HOME_CHANNEL`) always work, with ALL MESSAGES OUT off too. A text Hermes begins by itself (its
 `send_message` tool, a timed job) is asked about as "I can write to them", an answer as "can write to the daemons". Somebody the hub knows but no card holds is not read or answered. What was narrowed is in `people.json`, beside
 `contacts.json`. The gateway answers EUDAIMONIA on `127.0.0.1:4797`, with the key it makes itself in `~/.daemons-people.json`
-(0600). Deleting that file and restarting the gateway makes a new key.
+(0600). Deleting that file and restarting the gateway makes a new key. D-MAIL asks it too, before each email (`/people/may`), and for the
+email on a card picked there (`/people/emails`, C-844).
 
 **Email** (C-769; `docs/HERMES.md` 11): `python3 plugin/mail_setup.py` takes an inbox's app password and tries
 it, `--check` tries those it has, `--remove ADDRESS` takes one out. Restart the gateway after. With none, email is off.
