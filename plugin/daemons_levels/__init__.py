@@ -6,8 +6,8 @@ and the attachment chokepoint (C-754: BlueBubblesAdapter._send_attachment, which
 anything but the owner's own DM gets only those files), and Hermes's @file: expansion off in the gateway (C-770)."""
 from __future__ import annotations
 
+import importlib
 import logging
-import sys
 
 from . import attach, once, people, post, redact, refs
 from .admin import Admin
@@ -178,9 +178,27 @@ def _types_of(hub) -> dict | None:
 def open_book(argv=None) -> None:
     """C-841: the gateway alone opens it (`hermes gateway run`); any other Hermes program would take its address."""
     global _BOOK
-    argv = sys.argv if argv is None else argv
-    if _BOOK is None and "gateway" in argv and "run" in argv:
+    if _BOOK is None and people.in_gateway(argv):
         _BOOK = people.serve(_DOOR.people)
+
+
+def _start_points() -> list:
+    """Where Hermes begins a text by itself: (module, function); a module is None outside Hermes."""
+    out = []
+    for path, name in (("tools.send_message_tool", "_send_bluebubbles"), ("cron.scheduler", "_deliver_result")):
+        try:
+            out.append((importlib.import_module(path), name))
+        except Exception:
+            out.append((None, name))
+    return out
+
+
+def install_starts() -> bool:
+    done = [people.as_start(m, name) for m, name in _start_points()]
+    if not all(done):
+        log.error("daemons_levels: Hermes's own ways to begin a text are not where they were: \"I can write to them\" is not asked "
+                  "about there, only whether they may be answered")
+    return all(done)
 
 
 def register(ctx) -> None:
@@ -233,6 +251,8 @@ def register(ctx) -> None:
     if cls is not None and not people.install(cls, _DOOR.people):
         _DOOR.guests_refused = _DOOR.guests_refused or "BlueBubblesAdapter has no _api_post, so nothing can check who is texted"
         log.error("daemons_levels: EVERY GUEST IS REFUSED: %s", _DOOR.guests_refused)
+    if cls is not None:
+        install_starts()
     open_book()
     if _DOOR.replies.texting is None:
         contacts = _DOOR.contacts

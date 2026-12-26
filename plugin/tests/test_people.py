@@ -389,3 +389,89 @@ def test_the_owners_shell_cannot_text_a_stranger(monkeypatch):
     monkeypatch.setattr(g, "_who", lambda: (ME, "c", False, True))
     assert p.USE_TEXT in json.dumps(g.on_pre_tool_call("terminal", {"command": f"imsg send --to {OUT}"}))
     assert g.on_pre_tool_call("terminal", {"command": "ls"}) is None
+
+
+# ---- what the review of C-841 found
+
+def test_what_hermes_begins_by_itself_is_asked_about_as_that(w):
+    """Its send_message tool, on an adapter of its own, and a timed job, from a thread and on the gateway's loop."""
+    from types import SimpleNamespace as NS
+    A = adapter()
+    p.install(A, w.p)
+    guid = f"iMessage;-;{KIM}"
+
+    async def tool(extra, chat, words):
+        return await A().send(chat, words)
+    m = NS(tool=tool, job=lambda chat, loop: asyncio.run_coroutine_threadsafe(A().send(chat, "hi"), loop).result(5))
+    for _ in (1, 2):
+        assert p.as_start(m, "tool") and p.as_start(m, "job")
+    assert not p.as_start(m, "gone")
+
+    async def both(chat):
+        return (await m.tool({}, chat, "hi")).success, (await asyncio.to_thread(m.job, chat, asyncio.get_running_loop())).success
+    assert run(both(guid)) == (True, True)
+    w.p.set({"id": "k", "start": False})
+    assert run(both(guid)) == (False, False) and run(both(f"iMessage;-;{ME}")) == (True, True)
+    assert run(A().send(guid, "an answer")).success
+
+
+def test_register_marks_both_of_hermes_own_ways_to_begin(tmp_path, monkeypatch, caplog):
+    from types import SimpleNamespace as NS
+    import daemons_levels as d
+    m = NS(_send_bluebubbles=lambda: p.STARTING.get(), _deliver_result=lambda: p.STARTING.get())
+    monkeypatch.setattr(d, "_start_points", lambda: [(m, "_send_bluebubbles"), (m, "_deliver_result")])
+    assert d.install_starts() and (m._send_bluebubbles(), m._deliver_result(), p.STARTING.get()) == ("start", "start", "in")
+    monkeypatch.setattr(d, "_start_points", lambda: [(m, "_moved"), (None, "_deliver_result")])
+    assert not d.install_starts() and "I can write to them" in caplog.text
+
+
+def test_messages_by_another_name_is_closed_too():
+    for bad in ({"command": "osascript -l JavaScript -e 'Application(\"Messages\").send(\"hi\", {to: b})'"}, {"command": "osascript -e \"Application('Messages').send('hi')\""},
+                {"command": "osascript -e 'tell application id \"com.apple.MobileSMS\" to send \"hi\"'"}, {"code": "subprocess.run(['imsg', 'send', '--to', 'x'])"}):
+        assert p.around(bad), bad
+    assert not p.around({"text": "the application (Messages) is open"})
+
+
+def test_nobody_with_a_shell_has_another_way_out(monkeypatch):
+    from types import SimpleNamespace as NS
+    from daemons_levels import gate
+    level = {"id": "x", "tools": "owner"}
+    door = NS(owners={ME}, gateway=None, answer=lambda *a: {"known": True, "level": level, "hash": "h"}, members_of=lambda c: [ME])
+    g, bad = gate.Gate(door, session_env=lambda k, d="": "bluebubbles" if k == "HERMES_SESSION_PLATFORM" else d), {"command": f"imsg send --to {OUT}"}
+    refused = lambda: p.USE_TEXT in json.dumps(g.on_pre_tool_call("terminal", bad))   # noqa: E731
+    monkeypatch.setattr(g, "_who", lambda: (ME, "iMessage;+;c", True, False))        # an owner's level, but not the owner's own chat
+    assert refused() and g.on_pre_tool_call("terminal", {"command": "ls"}) is None
+    monkeypatch.setattr(g, "_who", lambda: None)                                    # a timed job or a webhook, in the gateway
+    monkeypatch.setattr(gate, "in_gateway", lambda: True)
+    assert refused() and g.on_pre_tool_call("terminal", {"command": "ls"}) is None
+    monkeypatch.setattr(gate, "in_gateway", lambda: False)                          # the owner at this Mac's own keyboard
+    assert not refused()
+
+
+def test_an_old_number_is_not_said_to_be_added(w):
+    w.skip = {OUT}
+    with pytest.raises(p.Said, match="old one"):
+        w.p.add({"name": "Back Again", "level": "Friend", "ways": [OUT]})
+    assert w.made == []
+
+
+def test_the_switch_never_stops_the_owners_own_email(w, tmp_path, monkeypatch):
+    from types import SimpleNamespace as NS
+    from daemons_levels.post import Post
+    went = []
+
+    class Smtp:
+        def __getattr__(self, n):
+            return lambda *a, **k: went.append(n)
+    hub = Known()
+    post = Post(NS(hub=hub, guests_refused=None, people=w.p), lambda f: True, boxes=[], marks=tmp_path / "m.json", smtp=lambda h: Smtp())
+    monkeypatch.setattr(mail, "out_is_off", lambda *a: True)
+    monkeypatch.setattr(mail, "reply", lambda *a: "m")
+    post.inbox = NS(done=lambda letter: None)
+    to = lambda who: NS(sender=who, box=NS(address="r@example.com", password="x", kind="t", doors={"smtp": "h"}))   # noqa: E731
+    assert not post._deliver(to(KIM2), "hi", []) and "send_message" not in went
+    hub.level = {"id": "owner"}
+    assert post._deliver(to("me@example.com"), "hi", []) and "send_message" in went
+    hub.level = Known.level
+    went.clear()
+    assert not post._deliver(to("me@example.com"), "hi", []) and "send_message" not in went      # no longer the owner's

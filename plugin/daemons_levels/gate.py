@@ -36,7 +36,7 @@ from pathlib import Path
 
 from .door import MAIL, PLATFORM, _ok
 from .levels import CREATIVE_MCP, allowed
-from .people import USE_TEXT, around
+from .people import USE_TEXT, around, in_gateway
 from .media import path_inside
 
 log = logging.getLogger("daemons_levels.gate")
@@ -278,8 +278,8 @@ class Gate:
 
     def _gate(self, tool: str, args=None) -> dict | None:
         who = self._who()
-        if who is None:
-            return None
+        if who is None:                 # C-841: a timed job or a webhook has the shell too; a terminal is the owner's own
+            return _block(USE_TEXT) if in_gateway() and around(args) else None
         sender, chat, is_group, owner_dm = who
         if owner_dm:
             return _block(USE_TEXT) if around(args) else None       # never loses access, hub or no hub; C-841: but one way out
@@ -300,6 +300,8 @@ class Gate:
             return _block(NOT_OVER_TEXT)
         if level.get("tools") != "owner" and _args_refused(tool, args, self.vision_roots):
             return _block(NOT_OVER_TEXT)
+        if level.get("tools") == "owner" and around(args):
+            return _block(USE_TEXT)
         if is_job(tool):
             limit = level.get("dailyLimit") if isinstance(level, dict) else None
             if limit is None:

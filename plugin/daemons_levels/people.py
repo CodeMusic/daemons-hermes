@@ -24,6 +24,7 @@ import os
 import re
 import secrets
 import stat
+import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -216,6 +217,8 @@ class People:
         if None in handles:
             raise Said("One of those isn't a whole number, with its area code, or an email.")
         handles = list(dict.fromkeys(handles))
+        if set(handles) & self.skip():
+            raise Said("One of those is kept on that Mac as an old one, so it would not be used. Take it off there first.", 409)
         got = self.book()
         if got is None:
             raise Said("The Contacts app on that Mac could not be read, so nobody was added.", 503)
@@ -281,9 +284,47 @@ def install(cls, people) -> bool:
     return True
 
 
-# ---- Hermes's own model has a shell in the owner's chat, and a program there that texts anyone at all
+# ---- what Hermes begins by itself, not in answer: its send_message tool, and a timed job's delivery
 
-_AROUND = re.compile(r"\bimsg\b[^|;&\n]*\bsend\b|\btell\s+app(?:lication)?\b[^\n]{0,20}\bMessages\b|/api/v1/(?:message/(?!query)|chat/new)", re.I)
+def as_start(module, name: str) -> bool:
+    """Make everything sent inside `module.name` ask the last door as "start". False when it is not there."""
+    import asyncio
+    was = getattr(module, name, None)
+    if was is None:
+        return False
+    if getattr(was, "_daemons_start", False):
+        return True
+    if asyncio.iscoroutinefunction(was):
+        @functools.wraps(was)
+        async def begun(*a, **kw):
+            t = STARTING.set("start")
+            try:
+                return await was(*a, **kw)
+            finally:
+                STARTING.reset(t)
+    else:
+        @functools.wraps(was)
+        def begun(*a, **kw):
+            t = STARTING.set("start")
+            try:
+                return was(*a, **kw)
+            finally:
+                STARTING.reset(t)
+    begun._daemons_start = True
+    setattr(module, name, begun)
+    return True
+
+
+def in_gateway(argv=None) -> bool:
+    """Is this the gateway itself (`hermes gateway run`), and not Hermes in a terminal?"""
+    argv = sys.argv if argv is None else argv
+    return "gateway" in argv and "run" in argv
+
+
+# ---- Hermes's own model has a shell, and programs there that text anyone at all. This stops the known ones, not a will to
+
+_AROUND = re.compile(r"\bimsg\b[^|;&\n]*\bsend\b|\btell\s+app(?:lication)?\b[^\n]{0,20}\bMessages\b|\bApplication\(\s*[\"']Messages\b"
+                     r"|\bcom\.apple\.(?:MobileSMS|iChat)\b|/api/v1/(?:message/(?!query)|chat/new)", re.I)
 USE_TEXT = "Texts go only to people in the contacts. Tell the owner to text: text NAME: the words"
 
 
