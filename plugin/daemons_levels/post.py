@@ -85,15 +85,20 @@ class Post:
         self.outbox: list[tuple] = []   # (when, letter, words, files, tries): answers that would not go yet
         self._resting: dict[str, float] = {}
         self._hour: dict[str, collections.deque] = {}
+        self._own: set[str] = set()     # C-841: who the hub last said is the owner: ALL MESSAGES OUT never stops theirs
 
     def known(self, sender: str) -> bool | None:
         """Does the hub know them? None: it cannot say. Off the gateway's loop."""
         if self.door.guests_refused:
             return None
         w = self.door.hub.ask(sender, sender, timeout=HUB_TIMEOUT)[0]
+        self._own.discard(sender)
         if not isinstance(w, dict) or not _ok(w):
             return False if isinstance(w, dict) else None
-        if self.door.people is None or (w.get("level") or {}).get("id") == ADMIN:
+        if (w.get("level") or {}).get("id") == ADMIN:
+            self._own.add(sender)
+            return True
+        if self.door.people is None:
             return True
         why = self.door.people.why(sender)              # C-841: asked again just before each answer goes
         if why:
@@ -231,7 +236,7 @@ class Post:
                 left = True
         if left:
             text = (text + "\n\n" + TOO_BIG).strip()
-        mail.send(to.box, mail.reply(to, text, files), self.smtp)
+        mail.send(to.box, mail.reply(to, text, files), self.smtp, owner=to.sender in self._own)
         log.info("daemons_levels: an email was answered from the %s inbox", to.box.kind)
 
 

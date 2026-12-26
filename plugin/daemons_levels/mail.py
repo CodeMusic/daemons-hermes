@@ -514,8 +514,8 @@ def out_is_off(path: Path | None = None) -> bool:
         return True
 
 
-def send(box: Box, msg: EmailMessage, smtp=None) -> None:
-    if out_is_off():
+def send(box: Box, msg: EmailMessage, smtp=None, owner: bool = False) -> None:
+    if not owner and out_is_off():
         raise PermissionError("all messages out are switched off")
     make = smtp or (lambda host: smtplib.SMTP(host, 587, timeout=TIMEOUT))
     c = make(box.doors["smtp"])
