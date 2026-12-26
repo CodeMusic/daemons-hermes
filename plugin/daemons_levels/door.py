@@ -292,6 +292,7 @@ class Door:
         self.manners = None                 # C-792: register() sets it (manners.py), and the contacts (contacts.py)
         self.contacts = None
         self.people = None                  # C-841: who may be written to (people.py); without it, as before
+        self.rooms = None                   # E-179: chats open in FIELDS (rooms.py)
         self.notifier = None                # C-750: register() sets it; the sync loop calls it
         self._loop = None                   # the gateway's loop, noted from the dispatch hook
         self.version, self.last_ok, self.parked = None, clock(), False
@@ -458,6 +459,8 @@ class Door:
             return self._commands(event, gateway, sender, OWNER_LEVEL, None, owner_dm=True)
         if (getattr(event, "text", None) or "").startswith("/"):
             return COMMAND                # a gateway command, from anyone but the owner's own DM (see COMMAND)
+        if not is_group and self.rooms is not None and self._in_room(event, gateway, sender):
+            return _skip("a chat open in FIELDS")
         members = None
         if is_group:
             members = self._group_members(event, gateway)
@@ -490,6 +493,16 @@ class Door:
             return HELD                 # the cache says stranger, but the hub cannot take a request now
         self._hold_off_loop(event, gateway, sender, members, is_group)
         return HELD
+
+    def _in_room(self, event, gateway, sender: str) -> bool:
+        """E-179: is this for a chat open in FIELDS? It needs their card and tick, and no hub: nothing here answers it."""
+        if self.people is None or self.people.why(sender, "in"):
+            return False                    # so the rest of the door says why, as ever
+        did = self.rooms.catch(sender, event.text or "", bool(getattr(event, "media_urls", None)))
+        if did == "left":
+            from .rooms import LEFT
+            self._send(gateway, event.source, LEFT)
+        return did is not None
 
     def _form_name(self, chat: str) -> str | None:
         """The name of the daemon a chat is talking to, when it is not RoverByte."""

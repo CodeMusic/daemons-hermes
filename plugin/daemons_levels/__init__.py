@@ -9,7 +9,7 @@ from __future__ import annotations
 import importlib
 import logging
 
-from . import attach, once, people, post, redact, refs
+from . import attach, once, people, post, redact, refs, rooms
 from .admin import Admin
 from .contacts import Contacts, default_contacts_path
 from .manners import Manners, install as install_manners
@@ -179,7 +179,7 @@ def open_book(argv=None) -> None:
     """C-841: the gateway alone opens it (`hermes gateway run`); any other Hermes program would take its address."""
     global _BOOK
     if _BOOK is None and people.in_gateway(argv):
-        _BOOK = people.serve(_DOOR.people)
+        _BOOK = people.serve(_DOOR.people, rooms=_DOOR.rooms)
 
 
 def _start_points() -> list:
@@ -253,6 +253,10 @@ def register(ctx) -> None:
         log.error("daemons_levels: EVERY GUEST IS REFUSED: %s", _DOOR.guests_refused)
     if cls is not None:
         install_starts()
+        if _DOOR.rooms is None:                                 # E-179: a chat in FIELDS with somebody from the contacts
+            _DOOR.rooms = rooms.Rooms(rooms.default_rooms_path(default_home()), _DOOR.people)
+        if not rooms.install(cls, _DOOR.rooms):
+            log.error("daemons_levels: BlueBubblesAdapter has no connect: no chat in FIELDS can text anyone")
     open_book()
     if _DOOR.replies.texting is None:
         contacts = _DOOR.contacts

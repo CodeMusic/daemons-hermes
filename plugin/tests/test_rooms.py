@@ -1,0 +1,263 @@
+"""E-179: a chat in FIELDS with somebody from the contacts. Only 555 numbers and @example.com; nothing here sends."""
+import asyncio
+import json
+import stat
+import threading
+import urllib.error
+import urllib.request
+from types import SimpleNamespace
+
+import pytest
+
+from daemons_levels import door as door_mod, people as p, rooms as r, texting
+from daemons_levels.contacts import Card
+from test_door import dispatch, dm, group, world  # noqa: F401
+from test_people import adapter
+
+ME, KIM, KIM2, SAM = "+16135550100", "+16135550101", "kim@example.com", "+16135550102"
+A, B = "00000000-0000-4000-8000-00000000000a", "00000000-0000-4000-8000-00000000000b"
+
+
+@pytest.fixture
+def w(tmp_path):
+    w = SimpleNamespace(cards=[Card("k", "Kim Example", "Family", (KIM, KIM2)), Card("s", "Sam Example", "Friend", (SAM,)),
+                               Card("e", "Email Only", "Friend", ("only@example.com",)), Card("m", "Me", "Admin", (ME,))],
+                        sent=[], went=True, now=1000.0, skip=set())
+    w.people = p.People(tmp_path / "people.json", lambda: {ME}, lambda: None if w.cards is None else (w.cards, []), object(), skip=lambda: w.skip)
+
+    async def send(adapter, to, words):
+        w.sent.append((to, words))
+        if isinstance(w.went, Exception):
+            raise w.went
+        return w.went
+    w.make = lambda: r.Rooms(tmp_path / "rooms.json", w.people, send, lambda: w.now)
+    w.rooms, w.path = w.make(), tmp_path / "rooms.json"
+    loop = asyncio.new_event_loop()
+    t = threading.Thread(target=loop.run_forever, daemon=True)
+    t.start()
+    w.loop = loop
+    w.rooms.here(object(), loop)
+    yield w
+    loop.call_soon_threadsafe(loop.stop)
+    t.join()
+    loop.close()
+
+
+def say(w, text="hi", room=A, card="k", who="Alex", **kw):
+    return w.rooms.say({"room": room, "card": card, "who": who, "text": text, **kw})
+
+
+def lines(w, n=0, room=A):
+    got = w.rooms.heard({"rooms": {room: n}})["rooms"][room]
+    return got["open"], got["why"], [x["text"] for x in got["lines"]]
+
+
+def no(w, status, **kw):
+    with pytest.raises(p.Said) as e:
+        say(w, **kw)
+    assert e.value.status == status, str(e.value)
+    return str(e.value)
+
+
+def test_the_first_text_says_what_it_is_and_the_rest_say_who_speaks(w):
+    assert say(w, "are you\n\nin?", daemons=["UPTIME"]) == {"went": True}
+    say(w, "Yes.", who="UPTIME")
+    opened = r.OPENED.format(who="Alex", with_=", with UPTIME, from the daemons")
+    assert w.sent == [(KIM, f"{opened}\nAlex: are you\nin?"), (KIM, "UPTIME: Yes.")]
+    assert "STOP" in opened and "“Rover”" in opened
+    assert stat.S_IMODE(w.path.stat().st_mode) == 0o600
+
+
+def test_only_what_is_said_while_it_is_open_reaches_fields(w):
+    assert w.rooms.catch(KIM, "before") is None
+    say(w)
+    assert w.rooms.catch(KIM, "sure") == "kept" and w.rooms.catch(SAM, "hello") is None
+    for mine in ("Rover, what's the weather?", "hey rover", "@roverbyte help", "ROVER"):
+        assert w.rooms.catch(KIM, mine) is None, mine
+    assert w.rooms.catch(KIM, "is Rover there too?") == "kept" and w.rooms.catch(KIM, "the Rovers won") == "kept"
+    assert w.rooms.catch(KIM, "(attachment)", True) == "kept"
+    assert lines(w) == (True, "", ["sure", "is Rover there too?", "the Rovers won", r.FILE])
+    assert lines(w, 2) == (True, "", ["the Rovers won", r.FILE]) and lines(w)[2] == ["the Rovers won", r.FILE]      # taken once
+    w.rooms.close({"room": A})
+    assert w.rooms.catch(KIM, "after") is None and lines(w, 4) == (False, "closed", [])
+    assert w.sent[-1] == (KIM, r.CLOSED.format(who="Alex"))
+
+
+def test_an_answer_goes_where_they_last_wrote_from(w):
+    say(w)
+    w.rooms.catch(" Kim@Example.com", "from my laptop")
+    say(w, "ok")
+    assert w.sent[-1] == (KIM2, "Alex: ok")
+
+
+def test_stop_leaves_it(w):
+    say(w)
+    assert w.rooms.catch(KIM, " Stop. ") == "left" and w.rooms.catch(KIM, "hi") is None
+    assert lines(w) == (False, "left", []) and "closed" in no(w, 410)
+    w.rooms.close({"room": A})
+    assert len(w.sent) == 1                                     # and is not told twice
+
+
+def test_a_day_and_it_ends_here_even_without_fields(w):
+    say(w)
+    w.now += r.DAY + 60
+    assert w.rooms.catch(KIM, "still here") == "kept"
+    w.now += r.OVER
+    assert w.rooms.catch(KIM, "hello?") is None and lines(w)[:2] == (False, "quiet")
+    say(w, room=B)
+    w.rooms.close({"room": B, "why": "quiet"})
+    assert w.sent[-1] == (KIM, r.QUIET)
+    w.now += r.KEPT
+    say(w, room=B.replace("b", "c"))
+    assert set(json.loads(w.path.read_text())) == {B.replace("b", "c")}       # old ones are forgotten
+
+
+def test_who_may_not_be_texted(w):
+    assert "isn't in the contacts" in no(w, 404, card="x")
+    assert "own card" in no(w, 409, card="m") and "no number" in no(w, 409, card="e")
+    for tick in ({"start": False}, {"start": True, "in": False}):
+        w.people.set({"id": "k", **tick})
+        assert "do not allow" in no(w, 409)
+    w.people.set({"id": "k", "in": True})
+    w.people.set({"out": False})
+    assert "switched off" in no(w, 409)
+    cards, w.cards = w.cards, None
+    no(w, 503)
+    w.cards = cards
+    w.people.set({"out": True})
+    w.skip = {KIM}
+    assert "no number" in no(w, 409)
+    for bad in ({"room": "x"}, {"who": ""}, {"text": " "}, {"text": "x" * 4001}):
+        no(w, 400, **bad)
+    assert w.sent == [] and not w.path.exists()
+
+
+def test_one_open_chat_with_a_person_at_a_time(w):
+    say(w)
+    assert "another chat" in no(w, 409, room=B)
+    say(w, room=B, card="s")
+    w.rooms.close({"room": A})
+    say(w, room=A.replace("a", "c"))
+
+
+def test_what_did_not_go_is_said_and_opens_nothing(w):
+    w.went = False
+    no(w, 502)
+    w.went = RuntimeError()
+    no(w, 502)
+    assert w.rooms.catch(KIM, "hi") is None
+    w.went = True
+    say(w)
+    n = len(w.sent)
+    w.people.set({"out": False})
+    assert "switched off" in no(w, 409) and len(w.sent) == n and w.rooms.catch(KIM, "hi") == "kept"     # not even tried
+    w.people.set({"out": True})
+    w.went = False
+    no(w, 502)
+    w.rooms.adapter = None
+    no(w, 503)
+    w.rooms.close({"room": A})
+    assert lines(w, 1)[:2] == (False, "closed")                # closed, though it could not be told
+
+
+def test_one_that_may_have_gone_is_looked_for_and_not_sent_again(w, monkeypatch):
+    monkeypatch.setattr(r, "EVERY", 0.01)
+    monkeypatch.setattr(r, "LOOK", 0.03)
+    looks = []
+
+    async def look():
+        looks.append(1)
+        return True if len(looks) == 3 else None
+    w.went = look
+    assert say(w) == {"went": True} and len(w.sent) == 1
+    looks[:] = [1] * 9
+    assert say(w) == {"went": None} and len(w.sent) == 2
+
+
+def test_it_outlives_a_restart_and_a_broken_file_opens_none(w):
+    say(w)
+    w.rooms.catch(KIM, "one")
+    w.rooms = w.make()
+    assert lines(w) == (True, "", ["one"])
+    w.path.write_text("[")
+    w.rooms = w.make()
+    assert lines(w) == (False, "gone", [])
+
+
+def test_at_the_door(world, w):  # noqa: F811
+    d, hub, gw, sessions, _ = world
+    d.people, d.rooms = w.people, w.rooms
+    say(w)
+    asked = []
+    d.answer = lambda *a: asked.append(a)                       # the hub is not needed for it, nor any model
+    out = dispatch(d, gw, sessions, dm(KIM, "yes!"))
+    assert out == {"action": "skip", "reason": "daemons_levels: a chat open in FIELDS"} and asked == []
+    dispatch(d, gw, sessions, dm(KIM, "Rover, hi"))
+    dispatch(d, gw, sessions, dm(SAM, "hi"))
+    dispatch(d, gw, sessions, group(KIM, "hi all", participants=[KIM, SAM]))
+    assert len(asked) == 3 and lines(w)[2] == ["yes!"]
+    w.people.set({"id": "k", "in": False})
+    dispatch(d, gw, sessions, dm(KIM, "and now?"))
+    assert len(asked) == 4 and lines(w)[2] == ["yes!"]          # not read while they may not write in
+    w.people.set({"id": "k", "in": True})
+    dispatch(d, gw, sessions, dm(KIM, "STOP"))
+    assert gw.adapter.sent[-1] == (f"iMessage;-;{KIM}", r.LEFT)
+    assert door_mod.PLATFORM == "bluebubbles"
+
+
+def test_over_this_macs_own_address(w, tmp_path):
+    key = tmp_path / "key.json"
+    s = p.serve(w.people, key, 0, rooms=w.rooms)
+    k = json.loads(key.read_text())["key"]
+
+    def ask(path, body, key=k):
+        q = urllib.request.Request(f"http://127.0.0.1:{s.server_port}{path}", json.dumps(body).encode(), {"X-People-Key": key})
+        try:
+            with urllib.request.urlopen(q, timeout=10) as a:
+                return a.status, json.loads(a.read())
+        except urllib.error.HTTPError as e:
+            return e.code, json.loads(e.read())
+    try:
+        first = {"room": A, "card": "k", "who": "Alex", "text": "é" * 4000}
+        assert ask("/rooms/say", first, "no")[0] == 401 and w.sent == []
+        assert ask("/rooms/say", first) == (200, {"went": True})
+        got = ask("/rooms/heard", {"rooms": {A: 0, B: 0}})
+        assert got == (200, {"rooms": {A: {"open": True, "why": "", "lines": []}, B: {"open": False, "why": "gone", "lines": []}}})
+        assert ask("/rooms/heard", {"rooms": [A]})[0] == 400
+        assert ask("/rooms/close", {"room": A}) == (200, {"ok": True})
+    finally:
+        s.shutdown()
+        s.server_close()
+
+
+def test_the_adapter_is_known_once_it_connects(w):
+    class C:
+        ok = True
+
+        async def connect(self):
+            return self.ok
+    w.rooms.here(None, None)
+    assert r.install(C, w.rooms) and r.install(C, w.rooms)
+    c = C()
+    c.ok = False
+    asyncio.run(c.connect())
+    assert w.rooms.adapter is None
+    c.ok = True
+    asyncio.run(c.connect())
+    assert w.rooms.adapter is c
+
+
+def test_every_text_still_passes_the_last_door(w, tmp_path):
+    """The real sending, on an adapter with the check on it, whose settings say no while the chat's own say yes."""
+    A, last = adapter(), p.People(tmp_path / "last.json", lambda: {ME}, lambda: (w.cards, []), object())
+    assert p.install(A, last)
+    a = A()
+    w.rooms.send = texting.send
+    w.rooms.here(a, w.loop)
+    say(w)
+    say(w, "two")
+    assert [x[1]["message"].rsplit("\n")[-1] for x in a.went] == ["Alex: hi", "Alex: two"]
+    last.set({"out": False})
+    no(w, 502)
+    w.rooms.close({"room": "00000000-0000-4000-8000-00000000000a"})
+    assert len(a.went) == 2
