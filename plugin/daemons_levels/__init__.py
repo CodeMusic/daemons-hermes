@@ -7,8 +7,9 @@ anything but the owner's own DM gets only those files), and Hermes's @file: expa
 from __future__ import annotations
 
 import logging
+import sys
 
-from . import attach, once, post, redact, refs
+from . import attach, once, people, post, redact, refs
 from .admin import Admin
 from .contacts import Contacts, default_contacts_path
 from .manners import Manners, install as install_manners
@@ -34,6 +35,7 @@ _GATE: Gate | None = None
 _MEDIA: MediaGuard | None = None
 _FORMS: Forms | None = None
 _NAMES: Names | None = None
+_BOOK = None                        # C-841: the people book's server, once a gateway has opened it
 
 
 NUDGES = (("memory", "nudge_interval"), ("skills", "creation_nudge_interval"))
@@ -84,6 +86,11 @@ def _allowed(path) -> bool:
     return _MEDIA is not None and _MEDIA.allowed(path)
 
 
+async def _refused_to(adapter, guid):
+    """C-841: attach.py's question, before a file goes."""
+    return await people.refusal(_DOOR.people, adapter, guid) if _DOOR is not None and _DOOR.people is not None else None
+
+
 def _file_name(chat, path, given=None):
     """C-759: what iMessage calls a file sent to `chat`; None leaves it."""
     if _NAMES is None or _FORMS is None:
@@ -128,7 +135,7 @@ def install_attachment_guard() -> bool:
     if cls is None:
         log.info("daemons_levels: Hermes's BlueBubbles adapter is not importable here; no attachment guard needed")
         return False
-    if not attach.install(cls, attach.AttachmentGuard(owners=_owners, allowed=_allowed), _file_name):
+    if not attach.install(cls, attach.AttachmentGuard(owners=_owners, allowed=_allowed, refused=_refused_to), _file_name):
         log.error("daemons_levels: BlueBubblesAdapter has no _send_attachment: the attachment guard is NOT on")
         return False
     return True
@@ -161,6 +168,19 @@ def install_refs() -> bool:
         log.warning("daemons_levels: Hermes's @file: expansion is not where it was; only the door takes it out of a guest's text")
         return False
     return True
+
+
+def _types_of(hub) -> dict | None:
+    st = hub.state()
+    return {t["id"]: t["name"] for t in (st or {}).get("types") or [] if isinstance(t, dict) and t.get("id") and t.get("name")} or None
+
+
+def open_book(argv=None) -> None:
+    """C-841: the gateway alone opens it (`hermes gateway run`); any other Hermes program would take its address."""
+    global _BOOK
+    argv = sys.argv if argv is None else argv
+    if _BOOK is None and "gateway" in argv and "run" in argv:
+        _BOOK = people.serve(_DOOR.people)
 
 
 def register(ctx) -> None:
@@ -204,9 +224,19 @@ def register(ctx) -> None:
     if _DOOR.contacts is None:
         door = _DOOR                                            # C-792: who may text is kept in Rover's contacts
         _DOOR.contacts = Contacts(_DOOR.hub, default_contacts_path(default_home()), owners=lambda: set(door.owners), after=door.kick)
+    if _DOOR.people is None:
+        door = _DOOR                                            # C-841: who may be written to, asked at the last door
+        book = people.People(people.default_people_path(default_home()), owners=lambda: set(door.owners), skip=door.contacts.skipped,
+                             after=door.contacts.soon, types=lambda: _types_of(door.hub))
+        door.contacts.merged, _DOOR.people = book.merged, book
+    cls = _bluebubbles_class()
+    if cls is not None and not people.install(cls, _DOOR.people):
+        _DOOR.guests_refused = _DOOR.guests_refused or "BlueBubblesAdapter has no _api_post, so nothing can check who is texted"
+        log.error("daemons_levels: EVERY GUEST IS REFUSED: %s", _DOOR.guests_refused)
+    open_book()
     if _DOOR.replies.texting is None:
         contacts = _DOOR.contacts
-        _DOOR.replies.texting = Texting(skip=contacts.skipped)
+        _DOOR.replies.texting = Texting(skip=contacts.skipped, why=lambda handle, how: _DOOR.people.why(handle, how))
     if _DOOR.replies.lead is None:
         forms = _FORMS                                          # C-767: the project's daemons, by text
         _DOOR.replies.lead = Lead(home=lambda chat: forms.form(chat) == ROVERBYTE or forms.back(chat, OWNER_LEVEL))

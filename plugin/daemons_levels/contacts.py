@@ -55,6 +55,24 @@ class Card:
     plain: bool = True      # every number on it could be read
 
 
+@dataclass(frozen=True)
+class Group:
+    id: str
+    name: str
+    people: tuple           # the ids of its cards
+
+
+WHOLE = {"card", "address book"}    # an account's own name for everyone in it, not a group anybody made
+
+
+def write_private(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    tmp = path.with_name(path.name + ".tmp")
+    with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
+        f.write(text)
+    os.replace(tmp, path)
+
+
 def handle_of(raw: str | None) -> str | None:
     """A number or an email as iMessage would send it; None when it is neither."""
     s = " ".join((raw or "").replace(" ", " ").split())
@@ -69,10 +87,33 @@ def handle_of(raw: str | None) -> str | None:
 
 def read(book: Path = BOOK) -> list[Card] | None:
     """Every card with a number or an email. None when any part of the address book could not be read."""
+    got = read_book(book)
+    return None if got is None else got[0]
+
+
+def _groups(db) -> list[tuple]:
+    """(id, name, the row of each card in it). The join table is named by Apple's own numbers, so those are asked first."""
+    ent = {n: e for e, n in db.execute("SELECT Z_ENT, Z_NAME FROM Z_PRIMARYKEY")}
+    card, group = ent.get("ABCDContact"), ent.get("ABCDGroup")
+    if not isinstance(card, int) or not isinstance(group, int):
+        return []
+    table = f"Z_{card}PARENTGROUPS"
+    cols = [r[1] for r in db.execute(f"PRAGMA table_info({table})")]
+    mine, theirs = f"Z_{card}CONTACTS", next((c for c in cols if c.startswith(f"Z_{group}PARENTGROUPS")), None)
+    if mine not in cols or theirs is None:
+        return []
+    rows = db.execute(f"SELECT {theirs}, {mine} FROM {table}").fetchall()
+    return [(uid, name.strip(), [c for g, c in rows if g == pk])
+            for pk, uid, name in db.execute("SELECT Z_PK, ZUNIQUEID, ZNAME FROM ZABCDRECORD WHERE Z_ENT = ?", (group,)).fetchall()
+            if uid and name and name.strip() and name.strip().lower() not in WHOLE]
+
+
+def read_book(book: Path = BOOK) -> tuple[list[Card], list[Group]] | None:
+    """The cards, and the groups they are in. None when any card could not be read; groups that could not be are left out."""
     files = sorted(book.glob("Sources/*/AddressBook-v22.abcddb"))
     if not files:
         return None
-    out = []
+    out, groups = [], []
     for f in files:
         try:
             db = sqlite3.connect(f"{f.as_uri()}?mode=ro", uri=True, timeout=5)
@@ -82,11 +123,17 @@ def read(book: Path = BOOK) -> list[Card] | None:
                 emails = db.execute("SELECT ZOWNER, ZADDRESS FROM ZABCDEMAILADDRESS ORDER BY ZORDERINGINDEX, Z_PK").fetchall()
                 notes = dict(db.execute("SELECT ZCONTACT, ZTEXT FROM ZABCDNOTE").fetchall())
                 people = db.execute("SELECT Z_PK, ZUNIQUEID, ZFIRSTNAME, ZLASTNAME, ZORGANIZATION FROM ZABCDRECORD").fetchall()
+                try:
+                    found = _groups(db)
+                except sqlite3.Error as e:
+                    log.warning("daemons_levels: could not read the contact groups: %s", e)
+                    found = []
             finally:
                 db.close()
         except (sqlite3.Error, OSError) as e:
             log.warning("daemons_levels: could not read the contacts: %s", e)
             return None
+        ids = {}
         for pk, uid, first, last, org in people:
             raw = [v for o, v in phones + emails if o == pk]
             got = [handle_of(v) for v in raw]
@@ -94,7 +141,9 @@ def read(book: Path = BOOK) -> list[Card] | None:
             if handles and uid:
                 name = " ".join(p.strip() for p in (first, last) if p and p.strip()) or (org or "").strip() or handles[0]
                 out.append(Card(uid, name, (notes.get(pk) or "").strip(), handles, all(got)))
-    return out
+                ids[pk] = uid
+        groups += [Group(uid, name, tuple(ids[r] for r in rows if r in ids)) for uid, name, rows in found]
+    return out, groups
 
 
 def level_of(note: str, types: dict) -> str | None:
@@ -130,6 +179,20 @@ tell application "Contacts"
   else
     make new phone at end of phones of p with properties {label:"mobile", value:item 2 of argv}
   end if
+  save
+end tell
+end run"""
+_ADD_ALL = """on run argv
+tell application "Contacts"
+  set p to make new person with properties {first name:item 1 of argv, last name:item 2 of argv, note:item 3 of argv}
+  repeat with i from 4 to count of argv
+    set h to item i of argv
+    if h contains "@" then
+      make new email at end of emails of p with properties {label:"home", value:h}
+    else
+      make new phone at end of phones of p with properties {label:"mobile", value:h}
+    end if
+  end repeat
   save
 end tell
 end run"""
@@ -171,6 +234,10 @@ class App:
     def add(self, name: str, handle: str, level: str) -> bool:
         return self._run(_ADD, name, handle, level) is not None
 
+    def add_card(self, name: str, level: str, handles) -> bool:
+        first, _, last = name.partition(" ")
+        return self._run(_ADD_ALL, first, last, level, *handles) is not None
+
     def vcard(self, id_: str) -> str | None:
         return self._run(_VCARD, id_)
 
@@ -200,6 +267,8 @@ class Contacts:
         self.hub, self.path, self.owners, self.reader = hub, Path(path), owners, reader
         self.app, self.tell, self.after, self.now = app or App(), tell, after, now
         self._next = 0.0
+        self._soon: float | None = None
+        self.merged = lambda keep, drop: None       # register(): people.py, whose ticks follow the card
 
     # ---- contacts.json: {at, on: {handle: name}, told: [words], skip: [handle]}
     def _load(self) -> dict:
@@ -212,22 +281,24 @@ class Contacts:
         return {"at": 0.0, "on": {}, "told": [], "skip": []}
 
     def _write(self, path: Path, text: str) -> None:
-        path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-        tmp = path.with_name(path.name + ".tmp")
-        with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
-            f.write(text)
-        os.replace(tmp, path)
+        write_private(path, text)
 
     def skipped(self) -> set:
         return set(self._load()["skip"])
 
+    def soon(self) -> None:
+        """A card was just made: look through them shortly, once Contacts has written it down, not tomorrow."""
+        self._soon = self.now() + 10
+
     def due(self) -> bool:
+        if self._soon is not None and self.now() >= self._soon:
+            return True
         return self.now() >= self._next and self.now() - self._load()["at"] >= DAY
 
     def run(self, dry: bool = False) -> dict:
         """One pass. `dry` changes nothing, anywhere. Returns {ok, did: [...], said: [...]}; never raises."""
         out = {"ok": False, "did": [], "said": []}
-        self._next = self.now() + RETRY
+        self._next, self._soon = self.now() + RETRY, None
         kept = self._load()
         try:
             out["ok"] = self._pass(kept, out, dry)
@@ -387,7 +458,10 @@ class Contacts:
                         json.dumps({"keep": [keep.name, keep.note, a], "drop": [drop.name, drop.note, b]}))
         except OSError:
             return False
-        return self.app.merge(keep, drop)
+        if not self.app.merge(keep, drop):
+            return False
+        self.merged(keep.id, drop.id)
+        return True
 
 
 def default_contacts_path(home: Path) -> Path:

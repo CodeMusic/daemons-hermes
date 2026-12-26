@@ -19,6 +19,7 @@ from pathlib import Path
 import pytest
 
 import daemons_levels
+from daemons_levels import contacts
 from daemons_levels import attach
 from daemons_levels import media as media_mod
 
@@ -230,6 +231,8 @@ def test_register_installs_the_wrapper_once_across_two_loads(tmp_path, monkeypat
     secret = tmp_path / "secret.png"
     secret.write_bytes(b"s")
     a = cls()
+    assert not run(a.send_image_file(PAT_DM, str(images / "a.png"))).success      # C-841: no card, no file
+    daemons_levels._DOOR.people.book = lambda: ([contacts.Card("p", "Pat", "", (PAT,))], [])
     assert run(a.send_image_file(PAT_DM, str(images / "a.png"))).success
     assert run(a.send_image_file(PAT_DM, str(secret))).success is False
     assert run(a.send_image_file(OWNER_DM, str(secret))).success

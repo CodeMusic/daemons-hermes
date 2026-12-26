@@ -36,6 +36,7 @@ from pathlib import Path
 
 from .door import MAIL, PLATFORM, _ok
 from .levels import CREATIVE_MCP, allowed
+from .people import USE_TEXT, around
 from .media import path_inside
 
 log = logging.getLogger("daemons_levels.gate")
@@ -281,7 +282,7 @@ class Gate:
             return None
         sender, chat, is_group, owner_dm = who
         if owner_dm:
-            return None                 # the owner never loses access, hub or no hub
+            return _block(USE_TEXT) if around(args) else None       # never loses access, hub or no hub; C-841: but one way out
         if not sender or not chat:
             return _block(NOT_OVER_TEXT)
         members = None

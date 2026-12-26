@@ -25,7 +25,9 @@ from pathlib import Path
 from urllib.parse import unquote
 
 from . import mail
+from .contacts import ADMIN
 from .door import MAIL, _ok
+from .people import UNKEPT, UNREAD
 
 log = logging.getLogger("daemons_levels.post")
 
@@ -89,7 +91,14 @@ class Post:
         if self.door.guests_refused:
             return None
         w = self.door.hub.ask(sender, sender, timeout=HUB_TIMEOUT)[0]
-        return _ok(w) if isinstance(w, dict) else None
+        if not isinstance(w, dict) or not _ok(w):
+            return False if isinstance(w, dict) else None
+        if self.door.people is None or (w.get("level") or {}).get("id") == ADMIN:
+            return True
+        why = self.door.people.why(sender)              # C-841: asked again just before each answer goes
+        if why:
+            log.warning("daemons_levels: someone may not be emailed: %s", why)
+        return None if why in (UNREAD, UNKEPT) else why is None
 
     def look(self) -> None:
         """Look in every box and put what came in the queues. One box's trouble is its own. Off the loop."""

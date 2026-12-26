@@ -11,3 +11,6 @@ takes.json.tmp
 contacts.json
 contacts.json.tmp
 contacts-kept/
+# C-841: what was narrowed in SETTINGS: PEOPLE, against card ids: private, never committed
+people.json
+people.json.tmp

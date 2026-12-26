@@ -504,7 +504,19 @@ def reply(to: Letter, text: str, files=()) -> EmailMessage:
     return m
 
 
+def out_is_off(path: Path | None = None) -> bool:
+    """C-841: is ALL MESSAGES OUT off (people.json, beside this file)? One that cannot be read counts as off."""
+    try:
+        return json.loads((path or Path(__file__).with_name("people.json")).read_text())["out"] is not True
+    except FileNotFoundError:
+        return False
+    except (OSError, ValueError, KeyError, TypeError):
+        return True
+
+
 def send(box: Box, msg: EmailMessage, smtp=None) -> None:
+    if out_is_off():
+        raise PermissionError("all messages out are switched off")
     make = smtp or (lambda host: smtplib.SMTP(host, 587, timeout=TIMEOUT))
     c = make(box.doors["smtp"])
     try:
