@@ -90,8 +90,9 @@ email on a card picked there (`/people/emails`, C-844).
 **A chat in FIELDS with somebody from the contacts** (E-179; `plugin/daemons_levels/rooms.py`): FIELDS asks at the same address to text them
 (`/rooms/say`), and the first text says what it is. While it is open, what that person texts goes to FIELDS (`/rooms/heard`) and not to RoverByte,
 unless it begins with "Rover"; STOP leaves it. It closes when the owner closes it, or after a day with nothing said. Nothing they said to
-RoverByte goes there. The open chats are in `rooms.json`, beside `people.json`. It is one person for now: BlueBubbles says its Private API helper
-isn't connected on this Mac, and a new group text needs that.
+RoverByte goes there. The open chats are in `rooms.json`, beside `people.json`. It can also be a group text
+RoverByte is already in (C-846, `/rooms/groups`), when everyone in it may be texted; there, STOP from anyone closes it. BlueBubbles can't begin
+a new group text on this Mac: that needs its Private API helper, which isn't connected.
 
 **Email** (C-769; `docs/HERMES.md` 11): `python3 plugin/mail_setup.py` takes an inbox's app password and tries
 it, `--check` tries those it has, `--remove ADDRESS` takes one out. Restart the gateway after. With none, email is off.

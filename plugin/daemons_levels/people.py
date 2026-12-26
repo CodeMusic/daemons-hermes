@@ -403,7 +403,7 @@ def _handler(people, key: str, rooms=None):
         def do_POST(self):
             work = {"/people/set": people.set, "/people/add": people.add, "/people/may": lambda b: may(people, b),
                     "/people/emails": lambda b: emails(people, b),
-                    **({"/rooms/say": rooms.say, "/rooms/close": rooms.close, "/rooms/heard": rooms.heard} if rooms else {})}.get(self.path)
+                    **({"/rooms/say": rooms.say, "/rooms/groups": rooms.groups, "/rooms/close": rooms.close, "/rooms/heard": rooms.heard} if rooms else {})}.get(self.path)
             self._do(lambda: work(self._body()) if work else self._none())
     return Handler
 
