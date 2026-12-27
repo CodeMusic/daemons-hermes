@@ -29,7 +29,7 @@ from pathlib import Path
 
 from . import texting
 from .contacts import handle_of, write_private
-from .people import Said, members
+from .people import NOTED, Said, members
 
 log = logging.getLogger("daemons_levels.rooms")
 
@@ -156,10 +156,11 @@ class Rooms:
             raise Said("RoverByte isn't connected to its texting app just now.", 503)
         return asyncio.run_coroutine_threadsafe(coro, self.loop).result(timeout=wait)
 
-    def _text(self, r: dict, words: str) -> bool | None:
-        """True it went, False it did not, None it may have. It is never sent again."""
+    def _text(self, r: dict, words: str, ids: list | None = None) -> bool | None:
+        """True it went, False it did not, None it may have. It is never sent again. `ids` is given the id of each text."""
 
         async def go():
+            NOTED.set(ids)                              # this task's alone
             try:
                 one = re.sub(r"\n\s*\n", "\n", words)        # one bubble
                 got = await (self.send(self.adapter, "", one, chat=r["chat"]) if r.get("chat") else self.send(self.adapter, r["to"], one))

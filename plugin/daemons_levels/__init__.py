@@ -9,7 +9,7 @@ from __future__ import annotations
 import importlib
 import logging
 
-from . import attach, mail, notices, once, people, post, redact, refs, rooms
+from . import answers, attach, mail, notices, once, people, post, redact, refs, rooms
 from .admin import Admin
 from .contacts import Contacts, default_contacts_path
 from .manners import Manners, install as install_manners
@@ -239,6 +239,12 @@ def register(ctx) -> None:
         _DOOR.replies.table = lambda: door._table[1] if door._table else None
         _DOOR.replies.admin = Admin(_DOOR.hub, seen=lambda: dict(door.seen), owners=lambda: set(door.owners), after=door.let_in,
                                     card=lambda name, raw, level: door.contacts.app.add(name, raw, level))
+    if _DOOR.replies.lead is None:
+        forms, door = _FORMS, _DOOR                             # C-767: the project's daemons, by text
+        lead = _DOOR.replies.lead = Lead(home=lambda chat: forms.form(chat) == ROVERBYTE or forms.back(chat, OWNER_LEVEL))
+        _DOOR.replies.answers = answers.Answers(answers.default_answers_path(default_home()), lead, lambda: door.notices)   # C-850
+        if _DOOR.notices is not None:
+            _DOOR.notices.answers = _DOOR.replies.answers
     if _DOOR.contacts is None:
         door = _DOOR                                            # C-792: who may text is kept in Rover's contacts
         _DOOR.contacts = Contacts(_DOOR.hub, default_contacts_path(default_home()), owners=lambda: set(door.owners), after=door.kick)
@@ -257,17 +263,14 @@ def register(ctx) -> None:
             _DOOR.rooms = rooms.Rooms(rooms.default_rooms_path(default_home()), _DOOR.people)
         if _DOOR.notices is None:                               # C-847: a daemon's letters and questions, told to the owner
             texts = _DOOR.rooms
-            _DOOR.notices = notices.Notices(notices.default_notices_path(default_home()), _DOOR.people, lambda to, words: texts._text({"to": to}, words),
-                                            own=lambda: {b.address for b in mail.load_boxes()})
+            _DOOR.notices = notices.Notices(notices.default_notices_path(default_home()), _DOOR.people, lambda to, words, ids: texts._text({"to": to}, words, ids),
+                                            own=lambda: {b.address for b in mail.load_boxes()}, answers=_DOOR.replies.answers)
         if not rooms.install(cls, _DOOR.rooms):
             log.error("daemons_levels: BlueBubblesAdapter has no connect: no chat in FIELDS can text anyone")
     open_book()
     if _DOOR.replies.texting is None:
         contacts = _DOOR.contacts
         _DOOR.replies.texting = Texting(skip=contacts.skipped, why=lambda handle, how: _DOOR.people.why(handle, how))
-    if _DOOR.replies.lead is None:
-        forms = _FORMS                                          # C-767: the project's daemons, by text
-        _DOOR.replies.lead = Lead(home=lambda chat: forms.form(chat) == ROVERBYTE or forms.back(chat, OWNER_LEVEL))
     if _DOOR.manners is None:
         cls = _bluebubbles_class()                              # C-792: manners in a group
         m = Manners()
