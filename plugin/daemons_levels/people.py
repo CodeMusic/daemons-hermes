@@ -356,7 +356,7 @@ def make_key(path: Path, port: int) -> str | None:
     return key if isinstance(key, str) and len(key) >= 32 else None
 
 
-def _handler(people, key: str, rooms=None):
+def _handler(people, key: str, rooms=None, notices=None):
     class Handler(BaseHTTPRequestHandler):
         timeout, server_version, sys_version = 10, "people", ""
 
@@ -384,7 +384,7 @@ def _handler(people, key: str, rooms=None):
 
         def _body(self) -> dict:
             n = int(self.headers.get("Content-Length") or 0)
-            if not 0 < n <= 30_000:
+            if not 0 < n <= 300_000:
                 raise Said("Nothing was asked.")
             try:
                 got = json.loads(self.rfile.read(n))
@@ -403,7 +403,8 @@ def _handler(people, key: str, rooms=None):
         def do_POST(self):
             work = {"/people/set": people.set, "/people/add": people.add, "/people/may": lambda b: may(people, b),
                     "/people/emails": lambda b: emails(people, b),
-                    **({"/rooms/say": rooms.say, "/rooms/groups": rooms.groups, "/rooms/close": rooms.close, "/rooms/heard": rooms.heard} if rooms else {})}.get(self.path)
+                    **({"/rooms/say": rooms.say, "/rooms/groups": rooms.groups, "/rooms/close": rooms.close, "/rooms/heard": rooms.heard} if rooms else {}),
+                    **({"/notices": notices.view, "/notices/set": notices.set, "/notices/tell": notices.tell} if notices else {})}.get(self.path)
             self._do(lambda: work(self._body()) if work else self._none())
     return Handler
 
@@ -436,13 +437,13 @@ def emails(people, b: dict) -> dict:
     return {"emails": out}
 
 
-def serve(people, path: Path | None = None, port: int = PORT, rooms=None):
+def serve(people, path: Path | None = None, port: int = PORT, rooms=None, notices=None):
     """Open the book on 127.0.0.1. None, and nothing opened, when it cannot be: EUDAIMONIA then says so."""
     try:
         key = make_key(path or keyfile(), port)
         if key is None:
             return None
-        s = ThreadingHTTPServer(("127.0.0.1", port), _handler(people, key, rooms))
+        s = ThreadingHTTPServer(("127.0.0.1", port), _handler(people, key, rooms, notices))
     except OSError as e:
         log.error("daemons_levels: the people book could not be opened: %s", type(e).__name__)
         return None

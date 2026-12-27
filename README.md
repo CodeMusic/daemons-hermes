@@ -94,6 +94,11 @@ RoverByte goes there. The open chats are in `rooms.json`, beside `people.json`. 
 RoverByte is already in (C-846, `/rooms/groups`), when everyone in it may be texted; there, STOP from anyone closes it. BlueBubbles can't begin
 a new group text on this Mac: that needs its Private API helper, which isn't connected.
 
+**Texts to the owner** (C-847; `plugin/daemons_levels/notices.py`): EUDAIMONIA says what waits on them, a daemon's letter or a question on a
+ticket (`/notices/tell`), and RoverByte tells it to them once, the daemon's name first. It never takes an address: the owner picks one from
+their own card. All of it is off until turned on in SETTINGS: PEOPLE (`/notices/set`), and holds to their quiet hours and their most in a day.
+The settings, and the keys of what was told, are in `notices.json`, beside `people.json`.
+
 **Email** (C-769; `docs/HERMES.md` 11): `python3 plugin/mail_setup.py` takes an inbox's app password and tries
 it, `--check` tries those it has, `--remove ADDRESS` takes one out. Restart the gateway after. With none, email is off.
 
