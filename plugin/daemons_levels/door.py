@@ -545,6 +545,7 @@ class Door:
         forms = self.forms
         if forms is None or not isinstance(level, dict):
             return None
+        from .answers import swiped
         from .perspective import NOT_HERE, REFUSED, ROVERBYTE   # perspective imports this module: not at the top
         src, text = event.source, event.text or ""
         chat = src.chat_id
@@ -557,23 +558,35 @@ class Door:
                 forms.back(chat, level, breaker=self)
                 if getattr(self.replies, "lead", None) is not None:
                     self.replies.lead.leave(chat)
+                if getattr(self.replies, "answers", None) is not None:
+                    self.replies.answers.leave(chat)
             return None
         if self.replies is not None:
             admin = getattr(self.replies, "admin", None) if owner_dm else None      # C-765: the owner's own DM only
             to = getattr(self.replies, "texting", None) if owner_dm else None            # C-792: and here
             lead = getattr(self.replies, "lead", None) if owner_dm else None             # C-767: and here
             media = bool(getattr(event, "media_urls", None))
+            ans = getattr(self.replies, "answers", None) if owner_dm else None          # C-850: and here
+            to_, tapped = swiped(event)
+            own = ans.read(chat, text, to_, media, tapped) if ans is not None else None
             did = lead.read(chat, text, media) if lead is not None else None            # each is asked, so each drops what
             hit = to.read(chat, text) if to is not None else None                      # it was waiting on a "yes" to
-            hit = did or hit or (admin.read(chat, text) if admin is not None else None)
+            hit = own or did or hit or (admin.read(chat, text) if admin is not None else None)
             if hit is None and lead is not None and whole(text) != "help":
                 hit = lead.talk(chat, text, media)          # in a 1:1, every other word is the daemon's
             hit = hit or self._whole(forms, chat, text, ROVERBYTE) or match(text, self._command_table())
+            if own is not None and own[1]["do"] == "rover":
+                return {"action": "rewrite", "text": own[1]["words"]}       # it was RoverByte's after all
+            if hit is None and ans is not None and forms.form(chat) == ROVERBYTE:
+                hit = ans.wonder(chat, text, to_, media, tapped)
             if hit is not None:
                 adapter = getattr(gateway, "adapters", {}).get(src.platform) if gateway is not None else None
                 if adapter is not None:
                     self._spawn(gateway, self.replies.answer(adapter, chat, sender, hit[0], hit[1], level))
                 return COMMANDED
+            before = ans.held(chat) if ans is not None else None
+            if before and at_name(text) is None:
+                return {"action": "rewrite", "text": f"{before}\n{text}"}  # asked about, and not answered: RoverByte hears both
         named = at_name(text)
         if named is not None:
             name, rest = named

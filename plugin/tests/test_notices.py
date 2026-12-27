@@ -24,7 +24,8 @@ def w(tmp_path):
                         sent=[], went=True, now=at(12), skip=set(), path=tmp_path / "notices.json")
     w.people = p.People(tmp_path / "people.json", lambda: {ME, ROVER}, lambda: None if w.cards is None else (w.cards, []), object(), skip=lambda: w.skip)
 
-    def text(to, words):
+    def text(to, words, ids):
+        ids.append(f"g{len(w.sent) + 1}")
         w.sent.append((to, words))
         if isinstance(w.went, Exception):
             raise w.went
@@ -59,16 +60,16 @@ def test_nothing_goes_until_it_is_turned_on_and_nothing_from_before(w):
     assert tell(w, old, question(w)) is False and w.sent == []
     w.now += 5
     assert tell(w, old, letter(w, 2)) is True
-    assert w.sent == [(ME, "ARTSAI sent you a letter: “Three ways the pier could look”. It's in D-MAIL")]
+    assert w.sent == [(ME, "ARTSAI sent you a letter: “Three ways the pier could look”. It's in D-MAIL\n" + n.READ)]
     assert stat.S_IMODE(w.path.stat().st_mode) == 0o600 and "pier" not in w.path.read_text()
 
 
 def test_a_question_has_its_choices_and_how_to_answer(w):
     on(w)
     tell(w, question(w, 912))
-    assert w.sent[0][1] == "UPTIME asks (T-912): Clear the old backups now, or wait?\n1 Now\n2 Wait\nText 'answer T-912: your words' (or a number)"
+    assert w.sent[0][1] == "UPTIME asks (T-912): Clear the old backups now, or wait?\n1 Now\n2 Wait\nSwipe on this to answer, or text 'answer T-912: your words' (or a number)"
     tell(w, question(w, 913, "What key?", ()))
-    assert w.sent[1][1] == "UPTIME asks (T-913): What key?\nText 'answer T-913: your words'"
+    assert w.sent[1][1] == "UPTIME asks (T-913): What key?\nSwipe on this to answer, or text 'answer T-913: your words'"
     from daemons_levels.lead import Grammar, TEAM
     assert Grammar(TEAM).read("open questions")["do"] == "questions" and "open questions" in n.OPEN
     assert Grammar(TEAM).read("answer T-912: 2")["do"] == "answer"
@@ -213,7 +214,7 @@ def test_it_works_with_all_messages_out_off_as_every_text_to_the_owner_does(w):
 def test_words_are_one_line_with_no_link_and_the_hubs_daemon_is_told_apart(w):
     on(w)
     tell(w, letter(w, 1, words="see\n\nhttps://example.com/x  now\u202e " + "a" * 400))
-    said = w.sent[0][1]
+    said = w.sent[0][1].removesuffix("\n" + n.READ)
     assert "\n" not in said and "http" not in said and "(link) now" in said and "…”" in said and "\u202e" not in said
     tell(w, letter(w, 2, lane="hub", name="RoverByte"))
     assert w.sent[1][1].startswith("ROVERBYTE, for the hub, sent you")
@@ -240,7 +241,7 @@ def test_two_askings_at_once_send_one_text(w):
     a = letter(w, 1)
     inner = []
     real = w.n.text
-    w.n.text = lambda to, words: (inner.append(tell(w, a, letter(w, 2))), real(to, words))[1]
+    w.n.text = lambda to, words, ids: (inner.append(tell(w, a, letter(w, 2))), real(to, words, ids))[1]
     assert tell(w, a) is True and inner == [False] and len(w.sent) == 1
 
 

@@ -158,15 +158,18 @@ async def _went(adapter, handle: str, words: str, since: float, chat: str | None
     It is never sent again here."""
     try:
         got = await adapter._api_post("/api/v1/message/query", {"limit": 100, "offset": 0, "sort": "DESC", "after": int((since - 2) * 1000), "with": ["chat"]})
-        mine = {}
+        mine, ids = {}, {}
         for m in got.get("data") or []:
             chats = [str(c.get("guid") or "").lower() for c in m.get("chats") or []]
             if m.get("isFromMe") and (m.get("dateCreated") or 0) >= (since - 2) * 1000 and any(g == chat.lower() if chat else ";-;" in g and g.split(";-;")[-1] == handle.lower() for g in chats):
                 body = m.get("text") or "".join(str(a.get("string") or "") for a in m.get("attributedBody") or [])
                 mine.setdefault(" ".join(body.split()), m.get("error") or 0)
+                ids.setdefault(" ".join(body.split()), m)
         parts = [" ".join(p.split()) for p in re.split(r"\n\s*\n", words) if p.strip()]      # each its own bubble
         if not parts or any(p not in mine for p in parts):
             return None
+        for p in parts:
+            people.note(ids[p])
         return all(mine[p] == 0 for p in parts)
     except Exception:
         log.warning("daemons_levels: could not look whether a text to a contact went")

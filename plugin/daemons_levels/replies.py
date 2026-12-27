@@ -30,7 +30,7 @@ import os
 import tempfile
 from pathlib import Path
 
-from . import lead, texting
+from . import answers, lead, people, texting
 from .admin import COMMANDS as ADMIN
 from .names import Names, shown_name
 from .perspective import DOWN, ROVERBYTE, labelled
@@ -63,6 +63,7 @@ HELP_OTHERS = ("• call {name}: talk with {name} instead of me",
 HELP_ADMIN = "• who's waiting: people not on your list, for you to approve"
 HELP_TEXT = "• text Mom: hello: I'll text someone in my contacts"
 HELP_LEAD = "• let me speak with Bootrom, open questions, open a ticket for art: your project's daemons"
+HELP_ANSWERS = "• when a daemon texts you, swipe on it to answer, or start with its name. Quiet today: no more until morning"
 HELP_HERE = "Here now: {names}"
 HELP_ALONE = "No other daemons are here yet. Send one over from your game and you can talk with it."
 HELP_MAKE = "Or just talk to me. I can make pictures, songs and music videos too."
@@ -83,6 +84,7 @@ class Replies:
         self.texting = None                 # register(): C-792
         self.admin = None                   # register(): C-765
         self.lead = None                    # register(): C-767
+        self.answers = None                 # register(): C-850
         self._busy: set[str] = set()        # chats with an answer waiting or running: touched only on the loop
 
     def _executor(self):
@@ -100,7 +102,7 @@ class Replies:
         if not isinstance(level, dict) or not level:
             return
         if chat in self._busy or len(self._busy) >= MAX_PENDING:
-            if cmd == lead.COMMAND:
+            if cmd in (lead.COMMAND, answers.COMMAND):
                 await self._deliver(adapter, chat, "text", lead.MOMENT)
             return                          # one answer per chat at a time, and only so many: a flood is dropped
         self._busy.add(chat)
@@ -123,6 +125,17 @@ class Replies:
                         unsure.append((sent, what[1]))
                         continue
                     kind, what = "text", (texting.SENT if sent else texting.NOT_SENT).format(name=what[1])
+                if kind == "daemon":        # C-850: a daemon's own words, so a swipe on them goes to that daemon
+                    kind, (what, about) = "text", what
+                    ids: list = []
+                    token = people.NOTED.set(ids)
+                    row = self.answers.begin([about], told=about["kind"] == "letters")
+                    try:
+                        went = await self._deliver(adapter, chat, kind, what)
+                    finally:
+                        people.NOTED.reset(token)
+                    self.answers.done(row, ids, went or None)
+                    continue
                 if not await self._deliver(adapter, chat, kind, what):
                     break
         finally:
@@ -152,7 +165,17 @@ class Replies:
         if cmd in ADMIN:                    # C-765: the door sends these only from an owner's own DM
             return [("text", self.admin.answer(chat, cmd, arg))] if self.admin is not None else []
         if cmd == lead.COMMAND:             # C-767: the same
-            return [("text", self.lead.answer(chat, arg))] if self.lead is not None else []
+            if self.lead is None:
+                return []
+            said = self.lead.answer(chat, arg)
+            if self.answers is not None and arg.get("do") in ("say", "once", "working") and not arg.get("media"):
+                return [("daemon", (said, {"kind": "talk", "lane": arg["who"], "name": self.lead.team.get(arg["who"]) or arg["who"]}))]
+            return [("text", said)]
+        if cmd == answers.COMMAND:          # C-850: the same
+            if self.answers is None:
+                return []
+            said, about = self.answers.answer(chat, arg)
+            return [("daemon", (said, about))] if about else [("text", said)]
         if cmd in texting.COMMANDS:
             return self.texting.answer(chat, cmd, arg) if self.texting is not None else []
         species = self.forms.form(chat)
@@ -227,6 +250,8 @@ class Replies:
                 out.append(HELP_TEXT)
             if self.lead is not None:
                 out.append(HELP_LEAD)
+            if self.answers is not None:
+                out.append(HELP_ANSWERS)
         out.append(HELP_MAKE if level.get("tools", "owner") != "chat" else HELP_TALK)
         return "\n".join(out)
 
