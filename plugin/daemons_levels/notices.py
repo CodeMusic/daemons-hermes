@@ -40,6 +40,7 @@ OPEN = "Text 'open questions' to answer"
 MORE = "and {n} more, in D-MAIL and on your tickets"
 
 UNREAD = "The settings for texts to you could not be read, so none is sent."
+_LINK = re.compile(r"(?:https?://|www\.)\S+", re.IGNORECASE)
 _KEY, _LANE, _TICKET = re.compile(r"[\w:.\-]{1,120}"), re.compile(r"[a-z0-9-]{1,40}"), re.compile(r"[A-Z]-\d{1,6}")
 
 
@@ -53,8 +54,8 @@ def way_id(handle: str) -> str:
 
 def flat(v, most: int) -> str:
     """One line, with no link in it: a phone would open a picture of the page."""
-    s = " ".join(re.sub(r"https?://\S+", "(link)", v).split()) if isinstance(v, str) else ""
-    s = "".join(c for c in s if c.isprintable())
+    s = "".join(c for c in v if c.isprintable() or c.isspace()) if isinstance(v, str) else ""     # hidden first: one can break a link
+    s = " ".join(_LINK.sub("(link)", s).split())
     return s if len(s) <= most else s[:most - 1].rstrip() + "…"
 
 
@@ -93,13 +94,20 @@ class Notices:
 
     # ---- where to
     def _ways(self) -> list[str]:
-        """The numbers and emails on the owner's own card, numbers first."""
+        """The numbers and emails on the owner's own card, theirs first, then numbers. A handle on two cards is nobody's,
+        so a card sharing one with the owner's (a home email) is not theirs, and neither is that handle."""
         got = self.people.book()
         if got is None:
             raise Said("The Contacts app on that Mac could not be read, so no text goes to you.", 503)
         out = self.people.skip() | {handle_of(h) for h in self.own()}
-        hs = [h for c in got[0] if any(self.people.owner(h) for h in c.handles if h not in out) for h in c.handles if h not in out]
-        return sorted(dict.fromkeys(hs), key=lambda h: "@" in h)
+        cards = got[0]
+        seen: dict[str, int] = {}
+        for c in cards:
+            for h in set(c.handles):
+                seen[h] = seen.get(h, 0) + 1
+        alone = [[h for h in c.handles if h not in out and seen[h] == 1] for c in cards]
+        hs = [h for c in alone if any(self.people.owner(h) for h in c) for h in c]
+        return sorted(dict.fromkeys(hs), key=lambda h: (not self.people.owner(h), "@" in h))
 
     @staticmethod
     def _today(now: float) -> str:
@@ -158,7 +166,7 @@ class Notices:
         if name == "ROVERBYTE":                         # no name in front means the RoverByte who texts
             name = f"ROVERBYTE, for the {lane},"
         got = x.get("choices")
-        choices = [c for c in (flat(c, 80) for c in (got if isinstance(got, list) else [])[:CHOICES]) if c]
+        choices = [flat(c, 80) or "…" for c in (got if isinstance(got, list) else [])[:CHOICES]]     # each keeps its number
         return {"key": key, "kind": x["kind"], "lane": lane, "at": x["at"] / 1000, "name": name, "words": words, "ticket": ticket, "choices": choices}
 
     @staticmethod
@@ -227,9 +235,12 @@ class Notices:
             return False
         try:
             went = self.text(to, self._said(go))
-        except Exception as e:
+        except Said as e:                               # refused before anything began
             log.warning("daemons_levels: a text to the owner could not be sent (%s)", type(e).__name__)
             went = False
+        except Exception as e:                          # a stopping gateway: it may already be with the texting app
+            log.warning("daemons_levels: a text to the owner may not have gone (%s)", type(e).__name__)
+            went = None
         with self._lock:
             d = self._load()
             if went is False:                           # it never left: later, as if it had not been tried

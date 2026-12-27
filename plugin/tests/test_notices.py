@@ -263,3 +263,44 @@ def test_eudaimonia_asks_with_the_key(w, tmp_path):
     finally:
         s.shutdown()
         s.server_close()
+
+
+def test_a_text_cut_off_on_its_way_may_have_gone_and_is_not_sent_again(w):
+    import concurrent.futures
+    on(w)
+    a = letter(w, 1)
+    w.went = concurrent.futures.CancelledError()            # the gateway stopping while BlueBubbles may have it
+    assert tell(w, a) is True
+    assert w.n.view()["last"]["went"] is None and w.n.view()["today"] == 1
+    w.went, w.n = True, w.make()                             # the next gateway
+    w.now += n.AGAIN + 1
+    assert tell(w, a) is False and len(w.sent) == 1
+
+
+def test_a_card_sharing_an_address_with_the_owners_is_never_offered(w):
+    w.cards.insert(0, Card("f", "Pat Example", "Family", ("+16135550102", MINE)))     # listed first, the home email on both
+    ways = [x["shown"] for x in w.n.view()["ways"]]
+    assert ways == ["…0100"]                                 # neither Pat's number nor the shared email
+    on(w)
+    tell(w, letter(w, 1))
+    assert w.sent[-1][0] == ME
+
+
+def test_the_owners_own_handle_is_the_default(w):
+    w.cards[0] = Card("m", "Me", "Admin", ("+16135550103", MINE, ME))
+    assert w.n.view()["ways"][0]["shown"] == "…0100"
+    on(w)
+    tell(w, letter(w, 1))
+    assert w.sent[-1][0] == ME
+
+
+@pytest.mark.parametrize("link", ["HTTPS://example.com/x", "www.example.com/x", "Http://example.com", "ht\u200btps://example.com/x"])
+def test_no_link_comes_through_in_any_case_or_broken_by_a_hidden_character(w, link):
+    assert n.flat(f"see {link} now", 300) == "see (link) now"
+
+
+def test_an_empty_choice_keeps_its_number(w):
+    on(w)
+    tell(w, question(w, 1, choices=("Now", "\u200b", "Wait")))
+    lines = w.sent[0][1].split("\n")
+    assert "1 Now" in lines and "2 …" in lines and "3 Wait" in lines
