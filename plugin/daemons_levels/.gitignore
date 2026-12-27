@@ -20,3 +20,6 @@ rooms.json.tmp
 # C-847: the owner's choices for texts to them, and what was told, by key: private, never committed
 notices.json
 notices.json.tmp
+# C-850: which text was about what, by id and lane: private, never committed
+answers.json
+answers.json.tmp

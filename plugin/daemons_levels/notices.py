@@ -21,19 +21,21 @@ import threading
 import time
 from pathlib import Path
 
+from .answers import about_of
 from .contacts import handle_of, write_private
 from .people import Said, masked
 
 log = logging.getLogger("daemons_levels.notices")
 
 KINDS = ("letters", "questions")
-START = {"on": {}, "off": [], "to": None, "quiet": [21, 8], "most": 5, "told": {}, "held": [], "day": "", "n": 0, "last": None}
+START = {"on": {}, "off": [], "to": None, "quiet": [21, 8], "most": 5, "told": {}, "held": [], "day": "", "n": 0, "last": None, "hush": 0}
 MOST, ITEMS, WORDS, LINES, CHOICES = 20, 200, 300, 8, 8
 KEPT, AGAIN = 90 * 86400.0, 600.0           # what was told is remembered this long after it last waited; a text that failed waits this long
 
 LETTER = "{name} sent you a letter: “{words}”. It's in D-MAIL"
 ASKS = "{name} asks ({ticket}): {words}"
-HOW = "Text 'answer {ticket}: your words'"
+READ = "Swipe on this and say 'read it' to have it here, or say your answer"
+HOW = "Swipe on this to answer, or text 'answer {ticket}: your words'"
 NUMBER = " (or a number)"
 MORNING = "Rover here 🐾 While it was quiet:"
 OPEN = "Text 'open questions' to answer"
@@ -63,9 +65,11 @@ def _hour(v) -> bool:
 
 
 class Notices:
-    def __init__(self, path: Path | str, people, text, own=lambda: set(), clock=time.time):
-        """`text(handle, words)`: True it went, False it did not, None it may have. `own`: RoverByte's own addresses, never the owner's."""
+    def __init__(self, path: Path | str, people, text, own=lambda: set(), clock=time.time, answers=None):
+        """`answers`: what each text was about is kept there, for the replies (answers.py).
+        `text(handle, words, ids)`: `ids` is given the texts' ids. True it went, False it did not, None it may have. `own`: RoverByte's own addresses, never the owner's."""
         self.path, self.people, self.text, self.own, self.clock = Path(path), people, text, own, clock
+        self.answers = answers
         self._lock, self._telling = threading.RLock(), threading.Lock()
         self._wait = 0.0
 
@@ -80,7 +84,7 @@ class Notices:
         d = {**START, **d} if isinstance(d, dict) else {}
         q = d.get("quiet")
         if not (d and isinstance(d["on"], dict) and isinstance(d["told"], dict) and isinstance(d["off"], list) and isinstance(d["held"], list)
-                and isinstance(q, list) and len(q) == 2 and all(map(_hour, q)) and type(d["most"]) is int and type(d["n"]) is int
+                and isinstance(q, list) and len(q) == 2 and all(map(_hour, q)) and type(d["most"]) is int and type(d["n"]) is int and isinstance(d["hush"], (int, float))
                 and all(isinstance(v, (int, float)) for v in [*d["on"].values(), *d["told"].values()])):
             raise Said(UNREAD, 503)
         return {**d, "on": dict(d["on"]), "told": dict(d["told"]), "off": list(d["off"]), "held": list(d["held"])}
@@ -106,6 +110,8 @@ class Notices:
         return time.strftime("%Y-%m-%d", time.localtime(now))
 
     def _quiet(self, d: dict, now: float) -> bool:
+        if now < d.get("hush", 0):
+            return True                                 # "quiet today"
         (a, b), h = d["quiet"], time.localtime(now).tm_hour
         return a <= h < b if a <= b else h >= a or h < b
 
@@ -114,10 +120,27 @@ class Notices:
         d, now = self._load(), self.clock()
         return {"on": {k: k in d["on"] for k in KINDS}, "off": d["off"], "quiet": d["quiet"], "most": d["most"],
                 "ways": [{"id": way_id(h), **masked(h), "picked": h == d["to"]} for h in self._ways()],
-                "today": d["n"] if d["day"] == self._today(now) else 0, "last": d["last"]}
+                "today": d["n"] if d["day"] == self._today(now) else 0, "last": d["last"],
+                "hush": int(d["hush"] * 1000) if now < d["hush"] else None}
 
     def set(self, b: dict) -> dict:
-        """One setting at a time: {kind, on} | {lane, on} | {quiet: [from, until]} | {most} | {to}"""
+        self.change(b)
+        return self.view()
+
+    def hush(self, on: bool) -> float:
+        """Quiet until the morning after today, or not: when it ends."""
+        with self._lock:
+            d = self._load()
+            t, (a, b) = time.localtime(self.clock()), d["quiet"]
+            d["hush"] = time.mktime((t.tm_year, t.tm_mon, t.tm_mday + 1, START["quiet"][1] if a == b else b, 0, 0, 0, 0, -1)) if on else 0
+            self._save(d)
+            return d["hush"]
+
+    def change(self, b: dict) -> None:
+        """One setting at a time: {kind, on} | {lane, on} | {quiet: [from, until]} | {most} | {to} | {hush: false}"""
+        if b == {"hush": False}:
+            self.hush(False)
+            return
         with self._lock:
             d, on = self._load(), b.get("on")
             if set(b) == {"kind", "on"} and b["kind"] in KINDS and isinstance(on, bool):
@@ -143,7 +166,6 @@ class Notices:
             else:
                 raise Said("That isn't one of these settings.")
             self._save(d)
-        return self.view()
 
     # ---- what waits on the owner, from EUDAIMONIA
     @staticmethod
@@ -169,7 +191,7 @@ class Notices:
         if len(items) == 1:
             x = items[0]
             if x["kind"] == "letters":
-                return self._line(x)
+                return self._line(x) + "\n" + READ
             return "\n".join([self._line(x), *(f"{i} {c}" for i, c in enumerate(x["choices"], 1)), HOW.format(**x) + (NUMBER if x["choices"] else "")])
         more = len(items) - LINES
         return "\n".join([MORNING, *map(self._line, items[:LINES]), *([MORE.format(n=more)] if more > 0 else []), *([OPEN] if any(x["kind"] == "questions" for x in items) else [])])
@@ -225,11 +247,15 @@ class Notices:
                 self._save(d)
         if not go:
             return False
+        ids: list = []
+        row = self.answers.begin([about_of(x) for x in go]) if self.answers is not None else None
         try:
-            went = self.text(to, self._said(go))
+            went = self.text(to, self._said(go), ids)
         except Exception as e:
             log.warning("daemons_levels: a text to the owner could not be sent (%s)", type(e).__name__)
             went = False
+        if row is not None:
+            self.answers.done(row, ids, went)
         with self._lock:
             d = self._load()
             if went is False:                           # it never left: later, as if it had not been tried

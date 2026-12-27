@@ -99,6 +99,12 @@ ticket (`/notices/tell`), and RoverByte tells it to them once, the daemon's name
 their own card. All of it is off until turned on in SETTINGS: PEOPLE (`/notices/set`), and holds to their quiet hours and their most in a day.
 The settings, and the keys of what was told, are in `notices.json`, beside `people.json`.
 
+**The owner's replies** (C-850; `plugin/daemons_levels/answers.py`): in the owner's own chat, a swipe on a daemon's text goes to that daemon: a
+letter is answered in D-MAIL, a question on its ticket (shown first, and waiting for "yes"), talk in FIELDS. So does a text that starts with its
+name. Anything else is RoverByte's; within 15 minutes of a daemon's text it asks, once, "Was that for BOOTROM?". A thumbs-up is no answer.
+"read it" brings the letter; "quiet today", "texts back on" and "stop texts from Bootrom" are the settings by text. `answers.json` keeps which
+text was about what, by id, and never a word of it.
+
 **Email** (C-769; `docs/HERMES.md` 11): `python3 plugin/mail_setup.py` takes an inbox's app password and tries
 it, `--check` tries those it has, `--remove ADDRESS` takes one out. Restart the gateway after. With none, email is off.
 

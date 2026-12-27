@@ -268,10 +268,14 @@ class Lead:
     def answer(self, chat: str, a: dict) -> str:
         try:
             return getattr(self, "_" + a["do"])(chat, a)
-        except Unsure:
+        except (Unsure, Wrong) as e:
+            return self.told(e)
+
+    @staticmethod
+    def told(e: Exception) -> str:
+        if isinstance(e, Unsure):
             return UNSURE
-        except Wrong as e:
-            return str(e) if isinstance(e, Told) or str(e) in (OFF, DOWN) else FAILED.format(why=e)
+        return str(e) if isinstance(e, Told) or str(e) in (OFF, DOWN) else FAILED.format(why=e)
 
     def _name(self, lane: str) -> str:
         n = self.team.get(lane) or ""
@@ -347,14 +351,17 @@ class Lead:
 
     def _answer(self, chat, a):
         t = a["t"] if not a["t"].isdigit() else self._listed(chat, "questions", a["t"], "open questions")
-        words, choice = a["words"].strip()[:MOST], None
-        choices = self._choices(t)
-        pick = re.fullmatch(r"(?:choice\s+|option\s+)?(\d)", words, re.I)
-        if choices and pick and 1 <= int(pick.group(1)) <= len(choices):
-            choice = choices[int(pick.group(1)) - 1]
-        else:
-            choice = next((c for c in choices if c.lower() == words.lower()), None)
+        choice, words = self.pick(self._choices(t), a["words"])
         return self._show(chat, f"Answer {t}:\n“{choice or words}”", {"do": "answer", "t": t, "words": "" if choice else words, "choice": choice}, public=True)
+
+    @staticmethod
+    def pick(choices: list[str], words: str) -> tuple[str | None, str]:
+        """(the choice these words are, by its number or its words, or None; the words)"""
+        words = words.strip()[:MOST]
+        n = re.fullmatch(r"(?:choice\s+|option\s+)?(\d)", words, re.I)
+        if choices and n and 1 <= int(n.group(1)) <= len(choices):
+            return choices[int(n.group(1)) - 1], words
+        return next((c for c in choices if c.lower() == words.lower()), None), words
 
     # -- told
     def _look(self, t: str) -> dict:

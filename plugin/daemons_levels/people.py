@@ -49,6 +49,10 @@ HELD = "daemons_levels held it"         # opens every refusal, so a sender can t
 STARTING: contextvars.ContextVar[str] = contextvars.ContextVar("daemons_levels_people", default="in")
 
 
+# C-850: a list here is given the id of each text sent meanwhile, so that a swipe on it can be known
+NOTED: contextvars.ContextVar[list | None] = contextvars.ContextVar("daemons_levels_noted", default=None)
+
+
 class Held(Exception):
     def __init__(self, why: str):
         super().__init__(f"{HELD}: {why}")
@@ -236,6 +240,12 @@ def _sending(path: str) -> bool:
     return path == "/api/v1/chat/new" or (path.startswith("/api/v1/message/") and not path.startswith("/api/v1/message/query"))
 
 
+def note(m) -> None:
+    ids, id_ = NOTED.get(), m.get("guid") if isinstance(m, dict) else None
+    if ids is not None and isinstance(id_, str) and id_:
+        ids.append(id_)
+
+
 async def members(adapter, guid: str) -> list | None:
     """Who a chat is with: the one handle in its name, or a group's members as BlueBubbles has them now."""
     if ";-;" in guid and ";+;" not in guid:
@@ -277,7 +287,10 @@ def install(cls, people) -> bool:
             if why:
                 log.warning("daemons_levels: a text was not sent: %s", why)
                 raise Held(why)
-        return await was(self, path, payload, *a, **kw)
+        got = await was(self, path, payload, *a, **kw)
+        if path == "/api/v1/message/text":
+            note(got.get("data") if isinstance(got, dict) else None)
+        return got
 
     _api_post._daemons_people = held
     cls._api_post = _api_post
