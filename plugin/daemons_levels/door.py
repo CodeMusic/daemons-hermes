@@ -293,6 +293,7 @@ class Door:
         self.contacts = None
         self.people = None                  # C-841: who may be written to (people.py); without it, as before
         self.rooms = None                   # E-179: chats open in FIELDS (rooms.py)
+        self.notices = None                 # C-847: what waits on the owner, told by text (notices.py)
         self.notifier = None                # C-750: register() sets it; the sync loop calls it
         self._loop = None                   # the gateway's loop, noted from the dispatch hook
         self.version, self.last_ok, self.parked = None, clock(), False

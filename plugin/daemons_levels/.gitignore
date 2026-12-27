@@ -17,3 +17,6 @@ people.json.tmp
 # E-179: the chats open in FIELDS with somebody from the contacts: private, never committed
 rooms.json
 rooms.json.tmp
+# C-847: the owner's choices for texts to them, and what was told, by key: private, never committed
+notices.json
+notices.json.tmp

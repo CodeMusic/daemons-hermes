@@ -383,7 +383,7 @@ def test_register_puts_the_check_on_and_opens_the_book_only_in_a_gateway(tmp_pat
     for name in ("_DOOR", "_GATE", "_MEDIA", "_FORMS", "_BOOK"):
         monkeypatch.setattr(d, name, None)
     opened, joined = [], []
-    monkeypatch.setattr(d.people, "serve", lambda x, rooms=None: opened.append(x) or joined.append(rooms) or "open")
+    monkeypatch.setattr(d.people, "serve", lambda x, rooms=None, notices=None: opened.append(x) or joined.append(rooms) or "open")
     A = adapter()
     monkeypatch.setattr(d, "_bluebubbles_class", lambda: A)
     ctx = type("C", (), {"register_hook": lambda *a: None})()
