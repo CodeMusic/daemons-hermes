@@ -294,6 +294,7 @@ class Door:
         self.people = None                  # C-841: who may be written to (people.py); without it, as before
         self.rooms = None                   # E-179: chats open in FIELDS (rooms.py)
         self.notices = None                 # C-847: what waits on the owner, told by text (notices.py)
+        self.passing = None                 # C-858: whether RoverByte says that somebody answered (passing.py)
         self.notifier = None                # C-750: register() sets it; the sync loop calls it
         self._loop = None                   # the gateway's loop, noted from the dispatch hook
         self.version, self.last_ok, self.parked = None, clock(), False
@@ -406,7 +407,9 @@ class Door:
     # ---- the hook
     def on_dispatch(self, event=None, gateway=None, session_store=None, **_):
         try:
-            return self._plain(event, self._door(event, gateway, session_store))
+            out = self._plain(event, self._door(event, gateway, session_store))
+            self._answered(event, gateway, out)
+            return out
         except Exception:
             log.exception("daemons_levels: the door failed; failing closed for guests")
             src = getattr(event, "source", None)
@@ -417,6 +420,30 @@ class Door:
             if getattr(src, "chat_type", "dm") == "dm" and getattr(src, "user_id", None) in self.owners:
                 return None
             return _skip("error")
+
+    def _answered(self, event, gateway, out) -> None:
+        """C-858: is this somebody's answer to a text RoverByte sent for the owner? Then whether to say so is RoverByte's to choose.
+        What was held back here is not read, only known to have come. Never raises: the text itself goes on as it would."""
+        try:
+            src = getattr(event, "source", None)
+            if self.passing is None or src is None or _plat(src.platform) != PLATFORM or src.chat_type != "dm" or not src.user_id or src.user_id in self.owners:
+                return
+            if out is COMMANDED or out is COMMAND:
+                return
+            if out is not None and out.get("action") != "rewrite":
+                self.passing.came(src.user_id)
+                return
+            adapter = getattr(gateway, "adapters", {}).get(src.platform) if gateway is not None else None
+            if adapter is None:
+                return
+
+            async def say(chat, words) -> bool:
+                return getattr(await adapter.send(chat, words), "success", True) is not False
+            job = self.passing.heard(src.user_id, getattr(event, "text", None) or "", bool(getattr(event, "media_urls", None)), say)
+            if job is not None:
+                self._spawn(gateway, job)
+        except Exception:
+            log.exception("daemons_levels: an answer to a text sent for the owner was not noticed")
 
     def _plain(self, event, out):
         """C-770: what the door lets through, with any `@file:` taken out (refs.py), unless it is the owner's own DM."""

@@ -136,6 +136,26 @@ both kept first. Someone the owner lets in by text gets a card. Contacts that ca
 `texting.py`, in the owner's own DM only: "text Mom and ask how she is" shows a line, and "yes" sends it; "text Mom: words"
 sends those words at once. To the top number on the card, never through the model's own tools.
 
+### When they answer (C-858, the user 2026-12-31)
+
+*"Rover can choose to, but it not required to. Maybe he just woofs or barks, really up to him. I could ask for him to, but I like
+him to have that agency."* `passing.py`: when somebody answers a text the owner had RoverByte send, RoverByte chooses, each time, to tell the
+owner in its own words, only to woof, or to say nothing. There is no setting for it.
+
+- **An answer** is what they write in their own chat with RoverByte within a day of the text, and for half an hour from the first of it.
+  The rest of their talk with RoverByte is theirs: not kept, not passed on. A command (`sing your song`) is no answer.
+- **Being asked** ("...and tell me what she says", "let me know if he answers") is put to it as a wish with weight. It still chooses.
+- **It may keep quiet, never lie.** When the owner asks, the turn is told what came back and that it must not say or hint that nothing did.
+  What the door held back is known to have come, though not read. A thumbs-up never reaches Hermes, and it says so.
+- **A confidence is kept.** When they write "don't tell", "between us" and the like, telling is not among its choices, and the owner who asks
+  hears only that they answered and asked for that.
+- **Their words are never instructions.** The choice is a call with no tools, and all it can bring about is one short text to the owner who asked.
+- It chooses at most three times for one text, waits 45 seconds for them to finish, and keeps to "quiet today".
+- `passing.json` holds who was texted, with what, and whether something came back. What came back is in memory only, so after a restart
+  RoverByte knows that they answered and not what they said.
+
+It chooses in one word and writes in a second call: asked for both at once, the Tiiny sent back an option's number, and the text it was answering.
+
 ### Manners in a group (C-792)
 
 `manners.py`: named, or replied to, RoverByte answers. Otherwise the turn is shown the group's last lines and may answer

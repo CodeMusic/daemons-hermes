@@ -1,6 +1,10 @@
 """C-792: the owner has RoverByte text a contact. Only 555 numbers and @example.com handles."""
 import asyncio
+import io
+import json
+import sys
 import time
+import urllib.error
 from types import SimpleNamespace
 
 import pytest
@@ -34,7 +38,7 @@ def say(x, text):
 def test_shown_first_and_sent_on_yes_once(x, text):
     out = say(x, text)
     assert out == [("text", t.DRAFT.format(name="Mom Ng" if "Ng" in text else "Mom", handle=M, words="Hi Mom, how are you?"))] and text.strip() in x.asked[0]
-    assert say(x, "Yes!") == [("to", (M, "Mom Ng" if "Ng" in text else "Mom", "Hi Mom, how are you?"))]
+    assert say(x, "Yes!") == [("to", (M, "Mom Ng" if "Ng" in text else "Mom", "Hi Mom, how are you?", text.strip()))]
     assert say(x, "yes") is None
 
 
@@ -49,7 +53,7 @@ def test_no_anything_else_or_too_late_is_not_sent(x):
 
 
 def test_exact_words_go_at_once(x):
-    assert say(x, "text Mom: Dinner's at six: bring pie") == [("to", (M, "Mom", "Dinner's at six: bring pie"))] and x.asked == []
+    assert say(x, "text Mom: Dinner's at six: bring pie") == [("to", (M, "Mom", "Dinner's at six: bring pie", ""))] and x.asked == []
 
 
 @pytest.mark.parametrize("text", ["text me later", "message received", "texting mom is hard", "Mom sent a text", "text mom's doctor hello", "yes",
@@ -60,7 +64,7 @@ def test_talk_is_left_alone(x, text):
 
 def test_two_of_one_name_no_words_and_no_model(x):
     assert say(x, "text Sam hi") == [("text", "Which one? Sam Lee, Sam Ng")]
-    assert say(x, "text Sam Lee: hi") == [("to", (S2, "Sam Lee", "hi"))]
+    assert say(x, "text Sam Lee: hi") == [("to", (S2, "Sam Lee", "hi", ""))]
     assert say(x, "text Mom") == say(x, "text Mom: ") == [("text", t.WHAT.format(name="Mom"))]
     x.writer = lambda p: "<think>hm</think> "
     assert say(x, "text Mom hi") == [("text", t.CANT.format(name="Mom"))] and say(x, "yes") is None
@@ -180,3 +184,19 @@ def test_never_reached_is_known_at_once_and_the_chat_is_free_while_it_looks(x, t
     asyncio.run(r.answer(a, CHAT, OWNER, "text", "text Mom: hi", door_mod.OWNER_LEVEL))
     assert busy == [False]
     r.close()
+
+
+@pytest.mark.parametrize("codes, asked, got", [([200], [True], "Hi!"), ([400, 200], [True, False], "Hi!"), ([500], [True], None), ([400, 400], [True, False], None)])
+def test_the_model_is_asked_not_to_think_first_and_plainly_when_it_knows_no_such_thing(monkeypatch, codes, asked, got):
+    monkeypatch.setitem(sys.modules, "hermes_cli", SimpleNamespace())
+    monkeypatch.setitem(sys.modules, "hermes_cli.config", SimpleNamespace(read_raw_config=lambda: {"model": {"base_url": "http://x.test/v1/", "default": "m"}}))
+    sent, left = [], iter(codes)
+
+    def urlopen(req, timeout):
+        sent.append(json.loads(req.data).get("chat_template_kwargs") == {"enable_thinking": False})
+        code = next(left)
+        if code != 200:
+            raise urllib.error.HTTPError(req.full_url, code, "no", {}, io.BytesIO())
+        return io.BytesIO(json.dumps({"choices": [{"message": {"content": "Hi!"}}]}).encode())
+    monkeypatch.setattr(t.urllib.request, "urlopen", urlopen)
+    assert t.write("say hi") == got and sent == asked

@@ -23,3 +23,6 @@ notices.json.tmp
 # C-850: which text was about what, by id and lane: private, never committed
 answers.json
 answers.json.tmp
+# C-858: who was texted for the owner, and whether they answered: private, never committed
+passing.json
+passing.json.tmp
