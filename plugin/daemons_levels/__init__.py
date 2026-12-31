@@ -288,7 +288,7 @@ def register(ctx) -> None:
         _DOOR.replies.texting = Texting(skip=contacts.skipped, why=lambda handle, how: _DOOR.people.why(handle, how))
     if _DOOR.passing is None:
         door = _DOOR                                            # C-858: somebody answered; whether to say so is RoverByte's choice
-        _DOOR.passing = passing.Passing(passing.default_passing_path(default_home()), quiet=lambda: door.notices is not None and door.notices.hushed())
+        _DOOR.passing = passing.Passing(passing.default_passing_path(default_home()), owners=lambda: door.owners, quiet=lambda: door.notices is not None and door.notices.hushed())
     _DOOR.replies.passing = _DOOR.passing
     if _DOOR.manners is None:
         cls = _bluebubbles_class()                              # C-792: manners in a group

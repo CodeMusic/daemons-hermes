@@ -13,9 +13,13 @@ from daemons_levels.contacts import Card
 from daemons_levels.replies import Replies
 from test_door import KIM, OWNER, PAT, STRANGER, Spy, cworld, dispatch, dm, group  # noqa: F401
 
-MAIL, SHARED = "kim@example.com", "home@example.com"
+MAIL, SHARED, OWNER2 = "kim@example.com", "home@example.com", "alex@example.com"
 CARDS = [Card("1", "Kim Example", "Family", (KIM, MAIL, SHARED)), Card("2", "Pat Example", "Friend", (PAT, SHARED))]
 CHAT, THEIRS = f"iMessage;-;{OWNER}", f"iMessage;-;{KIM}"
+
+
+def tail(rule):
+    return rule.split("}")[-1]
 
 
 def chose(a):
@@ -31,7 +35,7 @@ class World:
         self.x = self.open()
 
     def open(self):
-        return p.Passing(self.path, book=lambda: CARDS, writer=self.write, quiet=lambda: self.hush, clock=lambda: self.t[0], sleep=self.sleep)
+        return p.Passing(self.path, owners=lambda: {OWNER, OWNER2}, book=lambda: CARDS, writer=self.write, quiet=lambda: self.hush, clock=lambda: self.t[0], sleep=self.sleep)
 
     def write(self, prompt):
         (self.prompts if "one word only" in prompt else self.written).append(prompt)
@@ -188,14 +192,21 @@ def test_the_owner_can_ask_and_it_is_never_told_nothing_came(tmp_path):
     w = World(tmp_path, None)
     w.text()
     before = w.x.turn(CHAT, OWNER, "did Kim answer?")
-    assert p.NOTHING in before
+    assert p.NOTHING in before and tail(p.WAITING) in before and tail(p.CAME) not in before
     w.back("I'm well")
     for ask in ("did Kim answer?", "any word back?", "has anyone replied", "what did she say", "heard from kim?"):
         got = w.x.turn(CHAT, OWNER, ask)
-        assert "“I'm well”" in got and p.NOTHING not in got and p.NOT_TOLD.split("{")[0] in got and "never say or hint that nothing did" in got, ask
+        assert "“I'm well”" in got and p.NOTHING not in got and p.NOT_TOLD.split("{")[0] in got and tail(p.CAME) in got and tail(p.WAITING) not in got, ask
     assert w.x.turn(CHAT, OWNER, "what's the weather") is None
     w.t[0] += p.WAIT
     assert "“I'm well”" in w.x.turn(CHAT, OWNER, "did Kim answer?")
+
+
+def test_the_owner_may_ask_from_any_address_of_their_own(tmp_path):
+    w = World(tmp_path, None)
+    w.text()
+    w.back("I'm well")
+    assert "“I'm well”" in w.x.turn(f"iMessage;-;{OWNER2}", OWNER2, "did Kim answer?")
 
 
 def test_long_after_it_says_it_does_not_know(tmp_path):
