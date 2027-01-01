@@ -342,6 +342,41 @@ USE_TEXT = "Texts go only to people in the contacts. Tell the owner to text: tex
 USE_TOOL = "No text goes that way, and no other program will send one. Call the tool text_contact with who and the words."     # C-862: in the owner's own chat
 
 
+# C-865: and the ones that email. A command is read where one begins, so reading mail, or a file that speaks of it, is left alone. Every run is
+# bounded: a long file must not hold the gateway up
+_AT = (r"(?:^|[\n|;&({!]|(?:-l?c|[(\[,=])\s{0,9}[rfb]?[\"']{1,3}|\b(?:sudo|env|xargs|exec|nohup|command|then|do|else|if|while|until|time|timeout(?:[ \t]-\S{1,20}(?:[ \t]\d\S{0,9})?){0,3}[ \t]\S{1,20})[ \t])"
+       r"[ \t]{0,40}(?:-\S{1,40}[ \t]{1,9}){0,4}(?:\w{1,40}=\S{0,200}[ \t]{1,9}){0,4}(?:[^\s|;&()\"'=]{0,200}/)?")
+_TO = r"[\"']?[\s,]{1,40}[\"']?(?:-%s[-\w]|\$|[^\s\"'|;&]{1,100}@)"
+_MAILS = re.compile("|".join((
+    _AT + r"(?i:mail)" + _TO % r"(?![Hefu]\b)",                # -H, -e, -f and -u only read
+    _AT + r"(?i:sendmail|mailx|s-nail|mutt|neomutt|msmtp|ssmtp|swaks|sendemail)" + _TO % "",
+    r"\bhimalaya\b[^|;&\n]{0,200}\b(?:send|reply|forward|write)\b", r"\bgmail\s(?:\w{1,20}\s)?(?:send|reply|forward)\b[^|;&\n]{0,200}\s-", r"\bgog\s(?:-\S{1,40}\s){0,4}send\s",
+    r"\b(?:import|from)\s{1,9}(?:[\w., ]{1,200},\s{0,9})?(?:aio)?smtplib\b", r"\bsmtplib\s{0,9}\.\s{0,9}[SL]MTP", r"\bimport\w{0,20}\(\s{0,9}[\"'](?:aio)?smtplib", r"[\"']nodemailer[\"']",
+    r"(?i:\bsmtps?://|-starttls\s{1,9}smtp\b)")))
+_MAIL_APP = re.compile(r"\b(?:app(?:lication)?|process)\s{0,9}(?:id\s{1,9})?\(?\s{0,9}[\"'](?:Mail|com\.apple\.mail|Microsoft Outlook)[\"']", re.I)
+_SENDS = re.compile(r"\b(?:outgoing\s{0,9}message|send|reply|forward|redirect|keystroke)\b", re.I)
+USE_MAIL_TOOL = ("No email goes that way, and no other program will send one. Call the tool email_contact with who, the subject and the words: the owner is shown them, and "
+                 "their yes sends it.")
+USE_MAIL = "No email goes that way: one goes only when the owner says yes to it, in their own chat with you. Don't try another way."
+
+
+def _whole(v) -> str:
+    """One thing a tool was given, as one text: a list is a command and its words."""
+    if isinstance(v, dict):
+        v = list(v.values())
+    return " ".join(map(_whole, v)) if isinstance(v, (list, tuple, set)) else "" if v is None else str(v)
+
+
+def mails(args) -> bool:
+    """Would this email somebody? Each named argument is read by itself."""
+    for v in args.values() if isinstance(args, dict) else [args]:
+        text = re.sub(r"\\[nr]", "\n", re.sub(r"\\\r?\n", " ", _whole(v))).replace("\\", "")
+        app = _MAIL_APP.search(text)
+        if _MAILS.search(text) or (app and _SENDS.search(text, app.end())):
+            return True
+    return False
+
+
 def _strings(v):
     if isinstance(v, dict):
         for x in v.values():

@@ -10,6 +10,9 @@ their own chat. Every word said is DRAFT.
 C-862 (the user, 2026-12-31): asked in any other words ("Mom is here, can you send her something?") the text is Hermes's model's to
 answer, and with no way of its own to text it tried every program on the Mac. Now it has a tool, `text_contact`, which sends nothing:
 `propose` keeps the words, `under` puts them below the model's reply with "Send it?", and only then is a "yes" waited for.
+
+C-865 (the user, 2027-01-01): an email the same way, by the tool `email_contact`. It goes from RoverByte's own inbox (mail.py), to an address on
+the person's card; the programs on the Mac that email are closed to the model (people.py `mails`).
 """
 from __future__ import annotations
 
@@ -18,18 +21,21 @@ import json
 import logging
 import os
 import re
+import smtplib
+import socket
 import threading
 import time
 import urllib.error
 import urllib.request
 
-from . import contacts, people
+from . import contacts, mail, people
 from .commands import normalise
 
 log = logging.getLogger("daemons_levels.texting")
 
 COMMANDS = ("text", "textsend", "textno")
 TTL, MOST = 600.0, 1000
+LETTER, RECENT = 3000, 1800.0                 # C-865: an email may be longer; how long the model is told of one it sent
 QUIET, GIVE_UP, EVERY = 60.0, 300.0, 5.0     # past Hermes's own 30 seconds: when to say it is still checking, when to stop, how often to look
 YES = {"yes", "y", "yep", "yeah", "yes please", "ok", "okay", "sure", "send", "send it", "yes send it", "yes send", "ok send it", "go ahead", "do it"}
 NO = {"no", "n", "nope", "no thanks", "cancel", "never mind", "nevermind", "don't", "dont", "don't send", "don't send it", "dont send it"}
@@ -44,6 +50,11 @@ NOT_SENT = "I couldn't send that to {name}"
 CHECKING = "Still checking that your text to {name} went. Don't send it again yet"
 UNSURE = "I'm not sure that went to {name}. Check Messages before you try again"
 KEPT = "OK, not sent"
+DRAFT_MAIL = "Email to {name} ({handle})\nSubject: {subject}\n“{words}”\nSend it? (yes or no)"
+SUBJECT = "A note from RoverByte"
+EMAILED = "Emailed {name} 🐾"
+NOT_EMAILED = "I couldn't send that email to {name}"
+UNSURE_MAIL = "I'm not sure that email to {name} went. Look in my Sent mail before you try again"
 PROMPT = ("You are Rover, a friendly dog who sends texts for {owner}. {owner} asked you: \"{asked}\"\n"
           "Write the text to send to {name}, one or two short sentences, from you: say it's Rover and that {owner} asked. "
           "Add no news of your own. Answer with the words of the text only.")
@@ -56,15 +67,26 @@ TOOL = {"name": "text_contact", "description": (
         "parameters": {"type": "object", "required": ["who", "words"], "properties": {
             "who": {"type": "string", "description": "The name on their contact card, such as Mom, or their number or email"},
             "words": {"type": "string", "description": "The exact words of the text, from you to them"}}}}
-HINT = ("When {owner} wants someone texted, in whatever words, call text_contact with who and the words: it shows {owner} the words and asks for their yes. Don't write a draft in "
-        "your reply, use no other program for it, and never say a text was sent unless you are told here that it was.")
+MAIL_TOOL = {"name": "email_contact", "description": (
+                 "Email one of the owner's contacts, from you, in your own inbox. Only when the owner asks for an email: otherwise use text_contact. This is the only way to email: never "
+                 "use mail, sendmail, AppleScript, Python or any other program. Give who, the subject and the words. The owner is then shown them under your reply and asked yes or no, "
+                 "and their yes sends it, so don't write a draft in your reply and don't ask first. When they leave the words to you, write them yourself."),
+             "parameters": {"type": "object", "required": ["who", "subject", "words"], "properties": {
+                 "who": {"type": "string", "description": "The name on their contact card, such as Mom, or their email"},
+                 "subject": {"type": "string", "description": "The subject line"},
+                 "words": {"type": "string", "description": "The whole email, from you to them, in plain text"}}}}
+HINT = ("When {owner} wants someone texted, in whatever words, call text_contact with who and the words; when they ask for an email, call email_contact. Each shows {owner} the words "
+        "and asks for their yes. Don't write a draft in your reply, use no other program for it, and never say one was sent unless you are told here that it was.")
 ALREADY = "You have already sent, so don't send it again unless {owner} asks: {sent}"
-READY = ("Not sent yet. {owner} will see the words under your reply and be asked yes or no, and their yes sends it. Don't repeat the words or say it was sent. "
+READY = ("Not sent yet. {owner} will see the words under your reply and be asked yes or no. {owner}'s yes sends it: {name} has nothing to approve. Don't repeat the words or say it was sent. "
          "Answer with one short line, or just a woof.")
 NOBODY = "Nobody in the contacts is called that. They are: {names}. If it is none of them, ask {owner} who they mean."
 TWO = "More than one person is called that: {names}. Ask {owner} which one."
-NO_WORDS = "There are no words to send. Give the words of the text."
-ONE = "One at a time: a text to {name} is already waiting for {owner}'s yes. Tell {owner} you'll do this one next."
+NO_WORDS = "There are no words to send. Give the words."
+NO_EMAIL = "There is no email on {name}'s card. Ask {owner} whether to text them instead."
+NO_BOX = "You have no inbox set up to email from, so nothing can be emailed. Say so. Don't try another way."
+WENT = "an email to {name}, “{subject}”: “{words}”"
+ONE = "One at a time: what you wrote to {name} is already waiting for {owner}'s yes. Tell {owner} you'll do this one next."
 NOT_HERE = "That works only in the owner's own chat with you."
 BROKEN = "That didn't work just now, and nothing was sent. Say so. Don't try another way."
 
@@ -140,12 +162,20 @@ def tidy(words: str | None) -> str:
     return " ".join(words.split()).strip().strip('"“”').strip()[:MOST]
 
 
+def letter(words: str) -> str:
+    """The words of an email: as `tidy`, with its lines and the blank ones between kept."""
+    words = re.sub(r"<think>.*?</think>", "", words, flags=re.S)
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(" ".join(line.split()) for line in words.splitlines())).strip().strip('"“”').strip()[:LETTER]
+
+
 class Texting:
-    def __init__(self, reader=contacts.read, skip=lambda: set(), writer=write, clock=time.monotonic, why=lambda handle, how: None):
+    def __init__(self, reader=contacts.read, skip=lambda: set(), writer=write, clock=time.monotonic, why=lambda handle, how: None, boxes=mail.load_boxes, mailer=mail.send):
         self.why = why                              # C-841: people.py, so a no is said before a line is written
+        self.boxes, self.mailer = boxes, mailer     # C-865
+        self._emailed: list[tuple] = []             # C-865: (when, chat, what went)
         self.reader, self.skip, self.writer, self.clock = reader, skip, writer, clock
-        self._waiting: dict[str, tuple] = {}        # chat -> (when, handle, name, words, asked)
-        self._proposed: dict[str, tuple] = {}       # C-862: chat -> (handle, name, words, asked), not shown to the owner yet
+        self._waiting: dict[str, tuple] = {}        # chat -> (when, handle, name, words, asked, an email's subject or None)
+        self._proposed: dict[str, tuple] = {}       # C-862: chat -> (handle, name, words, asked, subject or None), not shown to the owner yet
         self._last: dict[str, str] = {}             # C-862: chat -> what the owner last wrote there
         self._lock = threading.Lock()
 
@@ -171,14 +201,18 @@ class Texting:
             return None                             # nobody in the contacts: it is talk
         return "text", text
 
-    # ---- on a worker thread: [("text", words to the owner) | ("to", (handle, name, words, what the owner asked if a line was written))]
+    # ---- on a worker thread: [("text", words to the owner) | ("to", (handle, name, words, what the owner asked if a line was written))
+    #                           | ("mail", (handle, name, words, subject))]
     def answer(self, chat: str, cmd: str, text: str) -> list[tuple]:
         if cmd == "textno":
             return [("text", KEPT)]
         if cmd == "textsend":
             with self._lock:
                 w = self._waiting.pop(chat, None)   # taken, so it can only go once
-            return [("to", w[1:])] if w else []
+            if not w:
+                return []
+            _, handle, name, words, asked, subject = w
+            return [("to", (handle, name, words, asked))] if subject is None else [("mail", (handle, name, words, subject))]
         asked = _asked(text)
         hits, after = find(asked[0], self.reader() or []) if asked else ([], "")
         to = self._to(hits)
@@ -200,24 +234,32 @@ class Texting:
         if not words:
             return [("text", CANT.format(name=first))]
         with self._lock:
-            self._waiting[chat] = (self.clock(), handle, first, words, text.strip()[:MOST])
+            self._waiting[chat] = (self.clock(), handle, first, words, text.strip()[:MOST], None)
         return [("text", DRAFT.format(name=first, handle=handle, words=words))]
 
-    def _to(self, hits) -> dict:
-        """handle -> card: the top way of each that is not kept as an old one."""
-        return {h: c for c in reversed(hits) for h in [x for x in c.handles if x not in self.skip()][:1]}
+    def _to(self, hits, email: bool = False) -> dict:
+        """handle -> card: the top way of each that is not kept as an old one; for an email, the top address."""
+        return {h: c for c in reversed(hits) for h in [x for x in c.handles if x not in self.skip() and (not email or "@" in x)][:1]}
 
     # ---- C-862: the model's tool, on the agent's thread, in the owner's own DM (__init__.py asks)
-    def propose(self, chat: str, who, words) -> dict:
-        """What the model is told. Nothing is sent, and nothing waits for a yes until `under` has shown it."""
-        who, words = re.sub(r"^\s*(?:my|our)\s+", "", who if isinstance(who, str) else "", flags=re.I).strip(), tidy(words if isinstance(words, str) else "")
+    def propose(self, chat: str, who, words, subject: str | None = None) -> dict:
+        """What the model is told. Nothing is sent, and nothing waits for a yes until `under` has shown it. With a subject it is an email."""
+        email = subject is not None
+        who, words = re.sub(r"^\s*(?:my|our)\s+", "", who if isinstance(who, str) else "", flags=re.I).strip(), (letter if email else tidy)(words if isinstance(words, str) else "")
+        if email:
+            subject = " ".join(subject.split())[:150] or SUBJECT
+            if not self.boxes():
+                return {"error": NO_BOX}
         cards, handle = self.reader() or [], contacts.handle_of(who)
         if handle:
             hits = [c for c in cards if handle in c.handles]
-            to = {handle: hits[0]} if len(hits) == 1 and handle not in self.skip() else self._to(hits)
+            to = {handle: hits[0]} if len(hits) == 1 and handle not in self.skip() and (not email or "@" in handle) else self._to(hits, email)
         else:
             hits, after = find(who, cards)
-            to = {} if re.search(r"\w", after) else self._to(hits)
+            hits = [] if re.search(r"\w", after) else hits
+            to = self._to(hits, email)
+        if hits and not to and email:
+            return {"error": NO_EMAIL.format(name=hits[0].name, owner=_owner())}
         if not to:
             return {"error": NOBODY.format(names=", ".join(dict.fromkeys(c.name for c in cards)) or "nobody", owner=_owner())}
         if len(to) > 1:
@@ -232,8 +274,8 @@ class Texting:
             before = self._proposed.get(chat)
             if before is not None and before[0] != to_:
                 return {"error": ONE.format(name=before[1], owner=_owner())}
-            self._proposed[chat] = (to_, name, words, self._last.get(chat, ""))
-        return {"ready": True, "sent": False, "note": READY.format(owner=_owner())}
+            self._proposed[chat] = (to_, name, words, self._last.get(chat, ""), subject)
+        return {"ready": True, "sent": False, "note": READY.format(owner=_owner(), name=name)}
 
     def under(self, chat: str, body: str | None) -> str | None:
         """The model's reply with the words it proposed below it, which are now waiting for a yes. None: it proposed nothing."""
@@ -242,11 +284,34 @@ class Texting:
             if p is None:
                 return None
             self._waiting[chat] = (self.clock(), *p)
-        handle, name, words, _ = p
+        handle, name, words, _, subject = p
         said = normalise(words)
         kept = [line for line in (body or "").splitlines()      # a small model says it went, or says the words over again
                 if not (_WENT.search(line) or (normalise(line) and (normalise(line) in said or (said and said in normalise(line)))))]
-        return "\n\n".join(x for x in ("\n".join(kept).strip(), DRAFT.format(name=name, handle=handle, words=words)) if x)
+        shown = DRAFT.format(name=name, handle=handle, words=words) if subject is None else \
+            DRAFT_MAIL.format(name=name, handle=handle, subject=subject, words=re.sub(r"\n+", "\n", words))      # a blank line would part it into bubbles
+        return "\n\n".join(x for x in ("\n".join(kept).strip(), shown) if x)
+
+    # ---- C-865: on a worker thread, after the owner's yes
+    def post(self, chat: str, handle: str, name: str, words: str, subject: str) -> str:
+        """Email it, from RoverByte's own inbox, and give what to tell the owner. The settings are asked again. Never raises, and never tries twice."""
+        try:
+            boxes = self.boxes()
+            if not boxes or self.why(handle, "start"):
+                return NOT_EMAILED.format(name=name)
+            self.mailer(boxes[0], mail.begin(boxes[0], handle, subject, words))
+        except Exception as e:
+            log.warning("daemons_levels: an email to a contact was not sent, or may not have been: %s", type(e).__name__)
+            never = isinstance(e, (smtplib.SMTPResponseException, smtplib.SMTPRecipientsRefused, smtplib.SMTPNotSupportedError, PermissionError, ConnectionRefusedError, socket.gaierror))
+            return (NOT_EMAILED if never else UNSURE_MAIL).format(name=name)
+        with self._lock:
+            self._emailed = [*self._emailed[-9:], (self.clock(), chat, WENT.format(name=name, subject=subject, words=" ".join(words.split())))]
+        return EMAILED.format(name=name)
+
+    def lately(self, chat: str) -> list[str]:
+        """What was just emailed from this chat, so the model knows it went, and does not send it twice."""
+        with self._lock:
+            return [what for when, c, what in self._emailed if c == chat and self.clock() - when < RECENT]
 
 
 async def _went(adapter, handle: str, words: str, since: float, chat: str | None = None) -> bool | None:

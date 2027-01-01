@@ -9,7 +9,8 @@ the hub knows them. Then, for every email chat:
   - one email back for each: the final words and the files, gathered as Hermes hands them over and posted when the turn
     is done. Hermes's passing notes (progress, "still working", "no home channel") are not mail;
   - only an answer to a letter this process received, only to its sender, only while the hub still knows them, and only
-    files a guest may be sent (media.py). Nothing here can start a correspondence.
+    files a guest may be sent (media.py). Nothing here can start a correspondence (the owner's
+    yes can: texting.py, C-865).
 """
 from __future__ import annotations
 

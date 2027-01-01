@@ -149,7 +149,22 @@ one, so it goes to Hermes's model, which had no way of its own to text. It sent 
 - **The check on the shell** (C-841, `people.around`) let `imsg rpc` past, and a `tell application` that opened a line: it read the command as
   JSON, where a line's end is a letter n. Both are closed, and in the owner's own chat the refusal now names the tool.
 
-The shell's own `mail` is not closed: see C-862.
+### Emailing a contact (C-865, the user 2027-01-01)
+
+*Should Rover need your yes before he emails someone from the Mac? "Yes, ask me first."* The shell's own `mail` sent with no check at all, and it is how
+the two emails of 2026-12-31 went out. Closing it alone would have left him no way to email, and him looking for another. So:
+
+- **The model has a second tool, `email_contact`** (who, subject, words), which sends nothing either. The address, the subject and the words go below
+  its reply with "Send it? (yes or no)", and only the owner's yes sends it. In the owner's own DM only; an email and a text wait their turn.
+- **It goes from RoverByte's own inbox** (section 11), to an address on the person's card, never to one the model found. The settings in PEOPLE are
+  asked when it is put up and again as it goes. An answer to it is a letter like any other, and is answered as section 11 says.
+- **The owner is told the truth**: emailed, not sent, or not sure (the line dropped while it was going). It is never tried twice by itself. The model is
+  told for half an hour what it emailed, so it neither denies it nor sends it again.
+- **The programs that email are closed to every shell in the gateway** (`people.mails`): `mail`, `sendmail` and their like, AppleScript's Mail, Python's
+  `smtplib`, `curl smtp://`, `himalaya`, `gmail send`. In the owner's own chat the refusal names the tool; a timed job or a webhook has nobody to ask, so
+  it is only refused. Reading mail is left alone. This stops the known ways, not a will to: a program nobody listed still runs. Writing code that
+  imports `smtplib` is refused to him too; do that at the Mac itself.
+- Every pattern is bounded. The first ones took 74 seconds over a file of blank lines, and the gateway would have stood still meanwhile.
 
 ### When they answer (C-858, the user 2026-12-31)
 
@@ -319,7 +334,7 @@ the list.* Built in `plugin/daemons_levels/`: `mail.py` (reading and proving let
 - **Nobody runs at the Owner's level by email, the Owner included**, and the Owner's memory is never opened. Family get
   the household pool, a friend their own, as by text.
 - **An answer goes to the sender alone**, never to Cc or Reply-To, as one email with any files. Nothing here can write to
-  someone who did not write first. (Reply to all, and a daemon writing first, are T-793.)
+  someone who did not write first, but for the owner's own yes to one (C-865, above). (Reply to all, and a daemon writing first, are T-793.)
 - **The inbox is never changed**: opened read-only, nothing marked read, and mail from before it was set up is not answered.
 - An answer to a letter D-Mail sent from the same address (its ids begin `<dmail.`) is left to D-Mail (T-793), whose
   postman reads this folder's `mail.py`.

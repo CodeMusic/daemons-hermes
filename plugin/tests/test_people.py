@@ -521,3 +521,65 @@ def test_the_owners_own_chat_is_told_of_the_tool_and_a_timed_job_is_not(monkeypa
     monkeypatch.setattr(g, "_who", lambda: None)
     monkeypatch.setattr(gate, "in_gateway", lambda: True)
     assert "text_contact" not in json.dumps(g.on_pre_tool_call("terminal", bad))
+
+
+# ---- C-865: and no program on the Mac emails by itself
+
+SCRIPT = 'tell application "Mail"\n set m to make new outgoing message with properties {subject:"hi"}\n send m\nend tell'
+
+
+@pytest.mark.parametrize("bad", [
+    {"command": "echo 'hi there' | mail -s 'Hello' kim@example.com"}, {"command": "mail kim@example.com < /tmp/x"}, {"command": "cd /tmp && /usr/bin/mail -s hi \"$TO\" <<< hi"},
+    {"command": "TO=x mail -s hi $TO"}, {"command": "Mail -s hi kim@example.com"}, {"command": "sudo -n mail -s hi kim@example.com"}, {"command": "mail \\\n  -s hi kim@example.com"},
+    {"command": "bash -c \"mail -s hi kim@example.com\""}, {"command": "if true; then\nmail -s hi kim@example.com\nfi"}, {"command": "(echo Subject: hi; echo; echo hi) | sendmail -t kim@example.com"},
+    {"command": "/usr/sbin/sendmail kim@example.com < m.txt"}, {"command": "echo hi | mailx -s hi kim@example.com"}, {"command": "echo hi | mutt -s hi kim@example.com"}, {"command": "msmtp -t < m.txt"},
+    {"code": "import subprocess\nsubprocess.run(['mail', '-s', 'hi', 'kim@example.com'], input='hi')"}, {"code": "subprocess.run(['/usr/sbin/sendmail', '-t'], input=m)"},
+    {"code": "os.system('mail -s hi kim@example.com < x')"}, {"argv": ["mail", "-s", "hi", "kim@example.com"]},
+    {"code": "import smtplib\nwith smtplib.SMTP('smtp.example.com', 587) as s: s.send_message(m)"}, {"code": "from smtplib import SMTP_SSL"}, {"path": "send.py", "content": "import email, smtplib\n"},
+    {"command": "echo hi | timeout -k 5 10 mail -s hi kim@example.com"}, {"code": "import importlib\nimportlib.import_module('smtplib')"}, {"code": "const m = require('nodemailer')"},
+    {"command": "curl --url smtps://smtp.example.com:465 --mail-from a@example.com -T m.txt"}, {"command": "openssl s_client -starttls smtp -connect smtp.example.com:587"},
+    {"command": "himalaya template send < m.txt"}, {"command": "himalaya message reply 4"}, {"command": "gog gmail send --to kim@example.com --subject hi --body hi"},
+    {"command": "python3 ~/skills/google_api.py gmail send --to kim@example.com"}, {"command": "$GAPI gmail send --to kim@example.com"},
+    {"command": f"osascript -e '{SCRIPT}'"}, {"command": "osascript -e \"tell application id \\\"com.apple.mail\\\" to send theMessage\""}, {"code": f"s = {SCRIPT!r}"},
+    {"command": "osascript -l JavaScript -e 'Application(\"Mail\").OutgoingMessage({subject: \"hi\"}).send()'"}])
+def test_a_program_that_emails_by_itself_is_closed(bad):
+    assert p.mails(bad), bad
+
+
+@pytest.mark.parametrize("ok", [
+    {"command": "ls /var/mail -la"}, {"command": "mail -H"}, {"command": "mail"}, {"command": "which mail sendmail"}, {"command": "man mail"}, {"command": "grep -rn 'mail -s' docs"},
+    {"command": "cat plugin/daemons_levels/mail.py"}, {"command": "git log --grep mail -s"}, {"command": "git commit -m 'mail: a fix'"}, {"pattern": "sendmail"}, {"pattern": "smtplib"},
+    {"command": "himalaya envelope list"}, {"command": "gog gmail search 'from:kim send'"}, {"command": "gog calendar create x --send-updates none"}, {"text": "check the mail, then send Kim a note"},
+    {"command": "osascript -e 'tell application \"Mail\" to get unread count of inbox'"}, {"content": "Mail is slow today. Send it tomorrow."}, {"command": "echo voicemail -s"}, {"n": 4}, None])
+def test_reading_mail_or_speaking_of_it_is_left_alone(ok):
+    assert not p.mails(ok), ok
+
+
+def test_a_long_file_is_read_in_a_moment():
+    """The gateway waits while this reads, so no text may make it slow."""
+    import time
+    at = time.monotonic()
+    for s, n in (("\n", 20000), ("-a\n", 20000), ("a=b\n", 20000), ("from a, b ", 8000), ("gmail send ", 12000), ("himalaya ", 12000), ("timeout -k ", 12000), ('application "Mail" ', 4000),
+                 ("/", 100000), ("mail ", 30000), ("'", 50000), ("QUJD", 80000), ("sudo -n ", 15000), (" ", 50000)):
+        assert not p.mails({"content": s * n}), s
+    assert time.monotonic() - at < 10                                               # about a second here; one of these took 74
+
+
+def test_every_shell_in_the_gateway_is_refused_an_email_and_the_owners_own_chat_is_told_of_the_tool(monkeypatch):
+    from types import SimpleNamespace as NS
+    from daemons_levels import gate
+    level = {"id": "x", "tools": "owner"}
+    door = NS(owners={ME}, gateway=None, answer=lambda *a: {"known": True, "level": level, "hash": "h"}, members_of=lambda c: [ME])
+    g, bad = gate.Gate(door, session_env=lambda k, d="": "bluebubbles" if k == "HERMES_SESSION_PLATFORM" else d), {"command": "echo hi | mail -s hi kim@example.com"}
+    said = lambda tool="terminal", args=bad: (g.on_pre_tool_call(tool, args) or {}).get("message")      # noqa: E731
+    monkeypatch.setattr(g, "_who", lambda: (ME, "c", False, True))
+    assert said() == p.USE_MAIL_TOOL and "email_contact" in p.USE_MAIL_TOOL
+    for tool in ("text_contact", "email_contact"):                                  # these send nothing, and their words are only words
+        assert said(tool, {"who": "Kim", "subject": "x", "words": "mail kim@example.com the form; mail -s is a flag"}) is None
+    monkeypatch.setattr(g, "_who", lambda: (ME, "iMessage;+;c", True, False))       # an owner's level, but not the owner's own chat
+    assert said() == p.USE_MAIL and "email_contact" not in p.USE_MAIL
+    monkeypatch.setattr(g, "_who", lambda: None)                                    # a timed job or a webhook: nobody is there to say yes
+    monkeypatch.setattr(gate, "in_gateway", lambda: True)
+    assert said() == p.USE_MAIL and said(args={"command": "ls"}) is None
+    monkeypatch.setattr(gate, "in_gateway", lambda: False)                          # the owner at this Mac's own keyboard
+    assert said() is None
