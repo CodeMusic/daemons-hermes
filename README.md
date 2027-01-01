@@ -111,7 +111,8 @@ back, so it never says nothing did; and what it was asked to keep to itself it k
 whether they answered, never what they wrote.
 
 **Email** (C-769; `docs/HERMES.md` 11): `python3 plugin/mail_setup.py` takes an inbox's app password and tries
-it, `--check` tries those it has, `--remove ADDRESS` takes one out. Restart the gateway after. With none, email is off.
+it, `--check` tries those it has, `--remove ADDRESS` takes one out. Restart the gateway after. With none, email is off. RoverByte also emails a
+contact from that inbox when the owner asks, on their yes, and no other program on the Mac may email for him (C-865).
 
 **The project's daemons** (C-767; `docs/HERMES.md` 13): `~/.daemons-text.json`, mode 0600, `{"key": "<64 random hex digits>",
 "account": "<an admin's name on EUDAIMONIA>"}`, on the machine that runs Hermes, EUDAIMONIA and FIELDS. Without it only the ticket

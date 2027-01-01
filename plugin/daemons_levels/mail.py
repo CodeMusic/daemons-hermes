@@ -485,15 +485,27 @@ def _number(answer) -> str | None:
 
 # ---- sending
 
+def _headed(box: Box, to: str, subject: str) -> EmailMessage:
+    m = EmailMessage(policy=email.policy.SMTP.clone(max_line_length=998))     # a long id must not be folded or encoded
+    m["From"] = formataddr(("RoverByte", box.address))
+    m["To"] = to
+    m["Subject"] = subject
+    m["Date"] = formatdate(localtime=True)
+    m["Message-ID"] = make_msgid(domain=box.address.split("@")[1])
+    return m
+
+
+def begin(box: Box, to: str, subject: str, text: str) -> EmailMessage:
+    """C-865: a letter that answers none, to one person. Only the owner's yes sends one (texting.py)."""
+    m = _headed(box, to, subject)
+    m.set_content(text)
+    return m
+
+
 def reply(to: Letter, text: str, files=()) -> EmailMessage:
     """The answer to `to`: to its proved sender alone, whatever its Reply-To or Cc said."""
-    m = EmailMessage(policy=email.policy.SMTP.clone(max_line_length=998))     # a long id must not be folded or encoded
-    m["From"] = formataddr(("RoverByte", to.box.address))
-    m["To"] = to.sender
     subject = to.subject or "hello"                 # DRAFT: the subject of an answer to a letter that had none
-    m["Subject"] = subject if subject.lower().startswith("re:") else "Re: " + subject
-    m["Date"] = formatdate(localtime=True)
-    m["Message-ID"] = make_msgid(domain=to.box.address.split("@")[1])
+    m = _headed(to.box, to.sender, subject if subject.lower().startswith("re:") else "Re: " + subject)
     m["Auto-Submitted"] = "auto-replied"            # RFC 3834: another machine must not answer it
     if to.message_id:
         m["In-Reply-To"] = to.message_id

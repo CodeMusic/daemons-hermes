@@ -129,16 +129,25 @@ def _proposed(body: str | None) -> str | None:
         return None
 
 
-def _text_contact(args=None, **kw) -> str:
-    """C-862: the tool `text_contact`. It sends nothing: see texting.py. Never raises."""
+def _put_up(args, subject) -> str:
     try:
         to, chat = _texting(), _own_dm()
         if to is None or not chat:
             return json.dumps({"error": texting.NOT_HERE})
-        return json.dumps(to.propose(chat, args.get("who"), args.get("words")), ensure_ascii=False)
+        return json.dumps(to.propose(chat, args.get("who"), args.get("words"), subject(args)), ensure_ascii=False)
     except Exception:
-        log.exception("daemons_levels: the model's text to a contact could not be put up")
+        log.exception("daemons_levels: the model's words to a contact could not be put up")
         return json.dumps({"error": texting.BROKEN})
+
+
+def _text_contact(args=None, **kw) -> str:
+    """C-862: the tool `text_contact`. It sends nothing: see texting.py. Never raises."""
+    return _put_up(args, lambda a: None)
+
+
+def _email_contact(args=None, **kw) -> str:
+    """C-865: the tool `email_contact`, the same: an email, whether or not the model gave it a subject."""
+    return _put_up(args, lambda a: str(a.get("subject") or ""))
 
 
 def _on_texting(**kw):
@@ -147,7 +156,7 @@ def _on_texting(**kw):
         chat = _own_dm() if _texting() is not None else None
         if not chat:
             return None
-        sent = _DOOR.passing.lately(chat) if getattr(_DOOR, "passing", None) is not None else []
+        sent = (_DOOR.passing.lately(chat) if getattr(_DOOR, "passing", None) is not None else []) + _texting().lately(chat)
         return {"context": "\n".join([texting.HINT.format(owner=texting._owner()), *([texting.ALREADY.format(owner=texting._owner(), sent=" ".join(sent))] if sent else [])])}
     except Exception:
         log.exception("daemons_levels: a turn goes out without how to text somebody")
@@ -350,6 +359,7 @@ def register(ctx) -> None:
     ctx.register_hook("pre_llm_call", _on_passed)
     ctx.register_hook("pre_llm_call", _on_texting)
     ctx.register_tool(name="text_contact", toolset="daemons_texting", schema=texting.TOOL, handler=_text_contact, description="Text one of the owner's contacts, on their yes", emoji="🐾")
+    ctx.register_tool(name="email_contact", toolset="daemons_texting", schema=texting.MAIL_TOOL, handler=_email_contact, description="Email one of the owner's contacts, on their yes", emoji="🐾")
     ctx.register_hook("pre_gateway_dispatch", _DOOR.on_dispatch)
     ctx.register_hook("pre_tool_call", _GATE.on_pre_tool_call)
     ctx.register_hook("transform_llm_output", _on_reply)

@@ -129,6 +129,8 @@ class Replies:
                     if row is not None and not sent:
                         self.passing.unsent(row)
                     kind, what = "text", (texting.SENT if sent else texting.NOT_SENT).format(name=what[1])
+                if kind == "mail":          # C-865: an email to one of them, and whether that went
+                    kind, what = "text", await loop.run_in_executor(self._executor(), self.texting.post, chat, *what)
                 if kind == "daemon":        # C-850: a daemon's own words, so a swipe on them goes to that daemon
                     kind, (what, about) = "text", what
                     ids: list = []

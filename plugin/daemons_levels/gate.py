@@ -36,7 +36,7 @@ from pathlib import Path
 
 from .door import MAIL, PLATFORM, _ok
 from .levels import CREATIVE_MCP, allowed
-from .people import USE_TEXT, USE_TOOL, around, in_gateway
+from .people import USE_MAIL, USE_MAIL_TOOL, USE_TEXT, USE_TOOL, around, in_gateway, mails
 from .media import path_inside
 
 log = logging.getLogger("daemons_levels.gate")
@@ -50,8 +50,21 @@ DAILY_DONE = "I've made all I can for you today — more tomorrow 🎵"
 NOT_A_JOB = frozenset({"check", "reset", "lookup", "list_resources", "read_resource", "list_prompts", "get_prompt"})
 
 
+# C-862, C-865: these send nothing by themselves, so their words are only words
+ASKS_FIRST = frozenset({"text_contact", "email_contact"})
+
+
 def _block(msg: str) -> dict:
     return {"action": "block", "message": msg}
+
+
+def _way_round(tool: str, args, own: bool) -> dict | None:
+    """Does this run a program that texts (C-841) or emails (C-865) people by itself? `own`: the owner's own chat, where there are tools for it."""
+    if around(args):
+        return _block(USE_TOOL if own else USE_TEXT)
+    if tool not in ASKS_FIRST and mails(args):
+        return _block(USE_MAIL_TOOL if own else USE_MAIL)
+    return None
 
 
 def default_counts_path(env=None) -> Path:
@@ -279,10 +292,10 @@ class Gate:
     def _gate(self, tool: str, args=None) -> dict | None:
         who = self._who()
         if who is None:                 # C-841: a timed job or a webhook has the shell too; a terminal is the owner's own
-            return _block(USE_TEXT) if in_gateway() and around(args) else None
+            return _way_round(tool, args, False) if in_gateway() else None
         sender, chat, is_group, owner_dm = who
         if owner_dm:
-            return _block(USE_TOOL) if around(args) else None       # never loses access, hub or no hub; C-841: but one way out
+            return _way_round(tool, args, True)                     # never loses access, hub or no hub; C-841: but one way out
         if not sender or not chat:
             return _block(NOT_OVER_TEXT)
         members = None
@@ -300,8 +313,10 @@ class Gate:
             return _block(NOT_OVER_TEXT)
         if level.get("tools") != "owner" and _args_refused(tool, args, self.vision_roots):
             return _block(NOT_OVER_TEXT)
-        if level.get("tools") == "owner" and around(args):
-            return _block(USE_TEXT)
+        if level.get("tools") == "owner":
+            no = _way_round(tool, args, False)
+            if no is not None:
+                return no
         if is_job(tool):
             limit = level.get("dailyLimit") if isinstance(level, dict) else None
             if limit is None:

@@ -10,3 +10,4 @@ provides_hooks:
   - transform_tool_result
 provides_tools:
   - text_contact
+  - email_contact
