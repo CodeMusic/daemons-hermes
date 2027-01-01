@@ -6,6 +6,10 @@
 Only ever in an owner's own DM (the door calls `read` there and nowhere else), and never left to the model: a small one
 says it has sent a text it has not. The model only writes the line. It goes to the top number on the person's card, in
 their own chat. Every word said is DRAFT.
+
+C-862 (the user, 2026-12-31): asked in any other words ("Mom is here, can you send her something?") the text is Hermes's model's to
+answer, and with no way of its own to text it tried every program on the Mac. Now it has a tool, `text_contact`, which sends nothing:
+`propose` keeps the words, `under` puts them below the model's reply with "Send it?", and only then is a "yes" waited for.
 """
 from __future__ import annotations
 
@@ -44,9 +48,45 @@ PROMPT = ("You are Rover, a friendly dog who sends texts for {owner}. {owner} as
           "Write the text to send to {name}, one or two short sentences, from you: say it's Rover and that {owner} asked. "
           "Add no news of your own. Answer with the words of the text only.")
 
+# ---- C-862: what the model is told
+TOOL = {"name": "text_contact", "description": (
+            "Text one of the owner's contacts over iMessage, from you. This is the only way to text a person: never use imsg, AppleScript, mail or any other program, "
+            "and don't search for a number or an address first. Give who and the words. The owner is then shown the words under your reply and asked yes or no, and "
+            "their yes sends it, so don't write a draft in your reply and don't ask first. When they leave the words to you, write them yourself: a sentence or two."),
+        "parameters": {"type": "object", "required": ["who", "words"], "properties": {
+            "who": {"type": "string", "description": "The name on their contact card, such as Mom, or their number or email"},
+            "words": {"type": "string", "description": "The exact words of the text, from you to them"}}}}
+HINT = ("When {owner} wants someone texted, in whatever words, call text_contact with who and the words: it shows {owner} the words and asks for their yes. Don't write a draft in "
+        "your reply, use no other program for it, and never say a text was sent unless you are told here that it was.")
+ALREADY = "You have already sent, so don't send it again unless {owner} asks: {sent}"
+READY = ("Not sent yet. {owner} will see the words under your reply and be asked yes or no, and their yes sends it. Don't repeat the words or say it was sent. "
+         "Answer with one short line, or just a woof.")
+NOBODY = "Nobody in the contacts is called that. They are: {names}. If it is none of them, ask {owner} who they mean."
+TWO = "More than one person is called that: {names}. Ask {owner} which one."
+NO_WORDS = "There are no words to send. Give the words of the text."
+ONE = "One at a time: a text to {name} is already waiting for {owner}'s yes. Tell {owner} you'll do this one next."
+NOT_HERE = "That works only in the owner's own chat with you."
+BROKEN = "That didn't work just now, and nothing was sent. Say so. Don't try another way."
+
 _LEAD = r"^\s*(?:(?:hey|hi|ok|okay|please|rover|roverbyte)[\s,!]+)*(?:(?:can|could|would|will)\s+(?:you|u|ya)\s+)?(?:please\s+)?"
 _VERB = re.compile(_LEAD + r"(?:(?:send|shoot)\s+(?:a\s+|an\s+)?)?(?:text|message|imessage|msg)\s+(?:to\s+)?(?P<rest>\S.*)$", re.I | re.S)
 _SEND = re.compile(_LEAD + r"(?:send|shoot)\s+(?P<who>\S.{0,60}?)\s+(?:a\s+|an\s+)?(?:text|message|imessage|msg)\b(?P<rest>.*)$", re.I | re.S)
+
+
+_WARM = (r"(?:yes|yep|yeah|ok|okay|sure|perfect|wonderful|great|lovely|awesome|excellent|absolutely|definitely|send(?:\s+(?:it|that))?|love\s+it|go\s+ahead|do\s+it"
+         r"|(?:(?:that|it)(?:'s|\s+is)|(?:that|it)?\s*(?:sounds|looks))\s+(?:good|great|perfect|wonderful|lovely))")
+_YES = re.compile(rf"(?:(?:oh|please|rover)\s+)*{_WARM}(?:\s+(?:{_WARM}|please|rover|now|thanks|thank\s+you))*")
+_WENT = re.compile(r"\b(?:sent|sending|delivered|on\s+(?:its|it's|the)\s+way)\b", re.I)
+
+
+def is_yes(text: str) -> bool:
+    """Is the whole of it a yes, however warm? "Great but shorter" is not, and nothing asked is."""
+    t = normalise(text.replace("’", "'"))
+    return "?" not in text and (t in YES or _YES.fullmatch(t) is not None)
+
+
+def _owner() -> str:
+    return (os.environ.get("DAEMONS_OWNER_NAME") or "").strip() or "the owner"
 
 
 def _asked(text: str) -> tuple[str, str] | None:
@@ -105,17 +145,21 @@ class Texting:
         self.why = why                              # C-841: people.py, so a no is said before a line is written
         self.reader, self.skip, self.writer, self.clock = reader, skip, writer, clock
         self._waiting: dict[str, tuple] = {}        # chat -> (when, handle, name, words, asked)
+        self._proposed: dict[str, tuple] = {}       # C-862: chat -> (handle, name, words, asked), not shown to the owner yet
+        self._last: dict[str, str] = {}             # C-862: chat -> what the owner last wrote there
         self._lock = threading.Lock()
 
     # ---- on the gateway's loop
     def read(self, chat: str, text: str) -> tuple[str, str] | None:
-        t = normalise(text.replace("’", "'"))
+        t, yes = normalise(text.replace("’", "'")), is_yes(text)
         with self._lock:
+            self._proposed.pop(chat, None)          # that turn was cut short, so the owner never saw it
+            self._last[chat] = text.strip()[:MOST]
             w = self._waiting.get(chat)
-            if w is not None and (self.clock() - w[0] >= TTL or t not in YES):
+            if w is not None and (self.clock() - w[0] >= TTL or not yes):
                 del self._waiting[chat]             # any other text: a later "yes" is to something else
             if w is not None and self.clock() - w[0] < TTL:
-                if t in YES:
+                if yes:
                     return "textsend", ""
                 if t in NO:
                     return "textno", ""
@@ -137,7 +181,7 @@ class Texting:
             return [("to", w[1:])] if w else []
         asked = _asked(text)
         hits, after = find(asked[0], self.reader() or []) if asked else ([], "")
-        to = {h: c for c in reversed(hits) for h in [x for x in c.handles if x not in self.skip()][:1]}
+        to = self._to(hits)
         if not to:
             return [("text", NOT_SENT.format(name="them"))]
         if len(to) > 1:
@@ -158,6 +202,51 @@ class Texting:
         with self._lock:
             self._waiting[chat] = (self.clock(), handle, first, words, text.strip()[:MOST])
         return [("text", DRAFT.format(name=first, handle=handle, words=words))]
+
+    def _to(self, hits) -> dict:
+        """handle -> card: the top way of each that is not kept as an old one."""
+        return {h: c for c in reversed(hits) for h in [x for x in c.handles if x not in self.skip()][:1]}
+
+    # ---- C-862: the model's tool, on the agent's thread, in the owner's own DM (__init__.py asks)
+    def propose(self, chat: str, who, words) -> dict:
+        """What the model is told. Nothing is sent, and nothing waits for a yes until `under` has shown it."""
+        who, words = re.sub(r"^\s*(?:my|our)\s+", "", who if isinstance(who, str) else "", flags=re.I).strip(), tidy(words if isinstance(words, str) else "")
+        cards, handle = self.reader() or [], contacts.handle_of(who)
+        if handle:
+            hits = [c for c in cards if handle in c.handles]
+            to = {handle: hits[0]} if len(hits) == 1 and handle not in self.skip() else self._to(hits)
+        else:
+            hits, after = find(who, cards)
+            to = {} if re.search(r"\w", after) else self._to(hits)
+        if not to:
+            return {"error": NOBODY.format(names=", ".join(dict.fromkeys(c.name for c in cards)) or "nobody", owner=_owner())}
+        if len(to) > 1:
+            return {"error": TWO.format(names=", ".join(sorted({c.name for c in to.values()})), owner=_owner())}
+        (to_, card), = to.items()
+        if self.why(to_, "start"):
+            return {"error": NOT_LET.format(name=card.name)}
+        if not words:
+            return {"error": NO_WORDS}
+        name = card.name if handle or who.lower().startswith(card.name.lower()) else card.name.split()[0]
+        with self._lock:
+            before = self._proposed.get(chat)
+            if before is not None and before[0] != to_:
+                return {"error": ONE.format(name=before[1], owner=_owner())}
+            self._proposed[chat] = (to_, name, words, self._last.get(chat, ""))
+        return {"ready": True, "sent": False, "note": READY.format(owner=_owner())}
+
+    def under(self, chat: str, body: str | None) -> str | None:
+        """The model's reply with the words it proposed below it, which are now waiting for a yes. None: it proposed nothing."""
+        with self._lock:
+            p = self._proposed.pop(chat, None)
+            if p is None:
+                return None
+            self._waiting[chat] = (self.clock(), *p)
+        handle, name, words, _ = p
+        said = normalise(words)
+        kept = [line for line in (body or "").splitlines()      # a small model says it went, or says the words over again
+                if not (_WENT.search(line) or (normalise(line) and (normalise(line) in said or (said and said in normalise(line)))))]
+        return "\n\n".join(x for x in ("\n".join(kept).strip(), DRAFT.format(name=name, handle=handle, words=words)) if x)
 
 
 async def _went(adapter, handle: str, words: str, since: float, chat: str | None = None) -> bool | None:

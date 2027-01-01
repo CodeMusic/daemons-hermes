@@ -200,3 +200,119 @@ def test_the_model_is_asked_not_to_think_first_and_plainly_when_it_knows_no_such
         return io.BytesIO(json.dumps({"choices": [{"message": {"content": "Hi!"}}]}).encode())
     monkeypatch.setattr(t.urllib.request, "urlopen", urlopen)
     assert t.write("say hi") == got and sent == asked
+
+
+# ---- C-862: asked in any other words, RoverByte's model has a tool for it, which only ever puts the words up for a yes
+
+def test_the_models_words_are_shown_under_its_reply_and_only_then_a_yes_sends_them(x):
+    assert say(x, "Mom is here! can you send that special new text to her?") is None       # talk: it goes to the model
+    got = x.propose(CHAT, "Mom", "Happy new year, Mom!\n\nFrom Rover")
+    assert got["ready"] is True and got["sent"] is False and x.asked == []
+    out = x.under(CHAT, "Woof!")
+    draft = t.DRAFT.format(name="Mom", handle=M, words="Happy new year, Mom! From Rover")
+    assert out == f"Woof!\n\n{draft}" and x.under(CHAT, "Woof!") is None                # once
+    assert say(x, "Yes!") == [("to", (M, "Mom", "Happy new year, Mom! From Rover", "Mom is here! can you send that special new text to her?"))]
+    assert say(x, "yes") is None
+
+
+def test_words_that_were_never_shown_are_never_sent(x):
+    x.propose(CHAT, "Mom", "hi")
+    assert say(x, "yes") is None and x.under(CHAT, "ok") is None        # the turn was cut short: nothing was shown
+    assert x.under("another chat", "ok") is None
+
+
+@pytest.mark.parametrize("who, handle, name", [("mom", M, "Mom"), ("Mom Ng", M, "Mom Ng"), ("my mom", M, "Mom"), ("+1 (613) 555-0101", M, "Mom Ng"),
+                                               ("Mom@Example.com", "mom@example.com", "Mom Ng"), (OLD, M, "Mom Ng"), ("Sam Lee", S2, "Sam Lee")])
+def test_who_is_a_name_or_a_way_on_their_card(x, who, handle, name):
+    assert x.propose(CHAT, who, "hi")["ready"] and x.under(CHAT, "") == t.DRAFT.format(name=name, handle=handle, words="hi")
+
+
+@pytest.mark.parametrize("who, words, says", [("Sam", "hi", "Sam Lee, Sam Ng"), ("Zed", "hi", "Mom Ng, Sam Ng, Sam Lee"), ("+16135550177", "hi", "Mom Ng, Sam Ng, Sam Lee"),
+                                              ("", "hi", "Mom Ng"), (None, "hi", "Mom Ng"), ("Mom", " ", "words"), ("Mom", None, "words"), ("Mom's doctor", "hi", "Mom Ng")])
+def test_nobody_two_people_or_no_words_is_told_to_the_model_and_shown_to_nobody(x, who, words, says):
+    got = x.propose(CHAT, who, words)
+    assert says in got["error"] and "ready" not in got and x.under(CHAT, "hm") is None
+
+
+def test_someone_the_settings_close_is_not_proposed_and_two_wait_their_turn(x):
+    x.why = lambda handle, how: "no" if (handle, how) == (S1, "start") else None
+    assert "Sam Ng" in x.propose(CHAT, "Sam Ng", "hi")["error"]
+    assert x.propose(CHAT, "Mom", "hi")["ready"] and "one at a time" in x.propose(CHAT, "Sam Lee", "hi")["error"].lower()
+    assert x.propose(CHAT, "Mom", "hi there")["ready"]                  # the same person again: better words
+    assert x.under(CHAT, "") == t.DRAFT.format(name="Mom", handle=M, words="hi there")
+
+
+@pytest.mark.parametrize("body, kept", [("Sent! Mom will love it 😍", ""), ("It's on its way", ""), ("Here it is:\nhi Mom, it's Rover", "Here it is:"),
+                                        ("It's 12 degrees out.\nYour text is sent!", "It's 12 degrees out."), ("“Hi Mom, it's Rover”", ""), (None, "")])
+def test_a_reply_that_says_it_went_or_says_the_words_again_loses_that_line(x, body, kept):
+    x.propose(CHAT, "Mom", "Hi Mom, it's Rover")
+    draft = t.DRAFT.format(name="Mom", handle=M, words="Hi Mom, it's Rover")
+    assert x.under(CHAT, body) == (f"{kept}\n\n{draft}" if kept else draft)
+
+
+def test_words_that_are_only_a_picture_leave_the_reply_alone(x):
+    x.propose(CHAT, "Mom", "🐾❤️")
+    assert x.under(CHAT, "A paw for her").startswith("A paw for her\n\nTo Mom")
+
+
+@pytest.mark.parametrize("text", ["Wonderful 😊 please", "perfect!", "Love it", "yes, send it please", "Great, thanks Rover", "sounds good", "that's perfect, send it", "👍 yes"])
+def test_a_warm_yes_is_a_yes(x, text):
+    say(x, "text mom hi there")
+    assert say(x, text) is not None
+
+
+@pytest.mark.parametrize("text", ["please", "thanks", "rover", "perfect timing for supper", "great but shorter", "do you love it?", "love it?", "yes?", "is it good", "not perfect", "wonderful day here"])
+def test_and_other_talk_is_not(x, text):
+    say(x, "text mom hi there")
+    assert say(x, text) is None and say(x, "yes") is None
+
+
+def _wired(monkeypatch, x, who):
+    import daemons_levels as d
+    monkeypatch.setattr(d, "_DOOR", SimpleNamespace(replies=SimpleNamespace(texting=x), owners={OWNER}))
+    monkeypatch.setattr(d, "_GATE", SimpleNamespace(_who=lambda: who))
+    monkeypatch.setattr(d, "_MEDIA", SimpleNamespace(on_transform_llm_output=lambda **kw: None))
+    monkeypatch.setattr(d, "_FORMS", SimpleNamespace(label=lambda text, platform: text))
+    return d
+
+
+def test_the_tool_works_in_an_owners_own_dm(monkeypatch, x):
+    d = _wired(monkeypatch, x, (OWNER, CHAT, False, True))
+    got = json.loads(d._text_contact({"who": "Mom", "words": "hi"}, task_id="t"))
+    assert got["ready"] is True
+    assert d._on_reply(response_text="Woof", platform="bluebubbles") == "Woof\n\n" + t.DRAFT.format(name="Mom", handle=M, words="hi")
+    assert d._on_reply(response_text="Woof", platform="bluebubbles") is None
+
+
+@pytest.mark.parametrize("who", [None, (KIM, f"any;-;{KIM}", False, False), (OWNER, "any;+;group1", True, False), ("", "", False, False)])
+def test_and_nowhere_else(monkeypatch, x, who):
+    d = _wired(monkeypatch, x, who)
+    assert "error" in json.loads(d._text_contact({"who": "Mom", "words": "hi"})) and x._proposed == {}
+    assert d._on_reply(response_text="Woof", platform="bluebubbles") is None
+
+
+def test_a_broken_tool_says_so_and_never_raises(monkeypatch, x):
+    d = _wired(monkeypatch, x, (OWNER, CHAT, False, True))
+    x.reader = lambda: 1 / 0
+    assert "error" in json.loads(d._text_contact({"who": "Mom", "words": "hi"})) and "error" in json.loads(d._text_contact(None))
+
+
+def test_each_turn_in_the_owners_own_chat_says_how_to_text_and_what_was_just_sent(monkeypatch, x, tmp_path):
+    from daemons_levels.passing import Passing
+    d = _wired(monkeypatch, x, (OWNER, CHAT, False, True))
+    assert "text_contact" in d._on_texting()["context"] and "already sent" not in d._on_texting()["context"]
+    now = [1000.0]
+    d._DOOR.passing = ps = Passing(tmp_path / "passing.json", owners=lambda: {OWNER}, book=lambda: CARDS, clock=lambda: now[0])
+    ps.sent(CHAT, M, "Mom", "Happy new year!")
+    ps.came(M)
+    ctx = d._on_texting()["context"]
+    assert "already sent" in ctx and "to Mom: “Happy new year!”" in ctx and "back" not in ctx       # whether she answered is RoverByte's to say
+    ps.sent("another chat", S1, "Sam", "secret plans")
+    assert "secret plans" not in d._on_texting()["context"]
+    now[0] += 3600
+    assert "already sent" not in d._on_texting()["context"]
+    for who in (None, (KIM, f"any;-;{KIM}", False, False), (OWNER, "any;+;group1", True, False)):
+        monkeypatch.setattr(d, "_GATE", SimpleNamespace(_who=lambda who=who: who))
+        assert d._on_texting() is None
+    monkeypatch.setattr(d, "_GATE", SimpleNamespace(_who=lambda: 1 / 0))
+    assert d._on_texting() is None and "error" in json.loads(d._text_contact({"who": "Mom", "words": "hi"})) and d._proposed("x") is None

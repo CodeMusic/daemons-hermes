@@ -7,9 +7,10 @@ anything but the owner's own DM gets only those files), and Hermes's @file: expa
 from __future__ import annotations
 
 import importlib
+import json
 import logging
 
-from . import answers, attach, mail, notices, once, passing, people, post, redact, refs, rooms
+from . import answers, attach, mail, notices, once, passing, people, post, redact, refs, rooms, texting
 from .admin import Admin
 from .contacts import Contacts, default_contacts_path
 from .manners import Manners, install as install_manners
@@ -104,7 +105,53 @@ def _on_reply(response_text: str = "", platform: str = "", **kw) -> str | None:
     out = _MEDIA.on_transform_llm_output(response_text=response_text, platform=platform, **kw)
     body = response_text if out is None else out
     named = _FORMS.label(body, platform) if body and _FORMS is not None else body
-    return out if named == body else named
+    asks = _proposed(named)
+    return asks if asks is not None else out if named == body else named
+
+
+def _own_dm() -> str | None:
+    """The chat of the turn in progress, when it is the owner's own with RoverByte; None anywhere else, and when it can't be told."""
+    who = _GATE._who() if _GATE is not None else None
+    return who[1] if who and who[3] and who[1] else None
+
+
+def _texting():
+    return getattr(getattr(_DOOR, "replies", None), "texting", None)
+
+
+def _proposed(body: str | None) -> str | None:
+    """C-862: the reply with the words RoverByte would text somebody below it, and "Send it?". None when it proposed none."""
+    try:
+        to, chat = _texting(), _own_dm()
+        return to.under(chat, body) if to is not None and chat else None
+    except Exception:
+        log.exception("daemons_levels: a text RoverByte proposed was not shown, so it will not be sent")
+        return None
+
+
+def _text_contact(args=None, **kw) -> str:
+    """C-862: the tool `text_contact`. It sends nothing: see texting.py. Never raises."""
+    try:
+        to, chat = _texting(), _own_dm()
+        if to is None or not chat:
+            return json.dumps({"error": texting.NOT_HERE})
+        return json.dumps(to.propose(chat, args.get("who"), args.get("words")), ensure_ascii=False)
+    except Exception:
+        log.exception("daemons_levels: the model's text to a contact could not be put up")
+        return json.dumps({"error": texting.BROKEN})
+
+
+def _on_texting(**kw):
+    """pre_llm_call, C-862: with eighty tools to choose from, a small model is told each turn which one texts. Never raises."""
+    try:
+        chat = _own_dm() if _texting() is not None else None
+        if not chat:
+            return None
+        sent = _DOOR.passing.lately(chat) if getattr(_DOOR, "passing", None) is not None else []
+        return {"context": "\n".join([texting.HINT.format(owner=texting._owner()), *([texting.ALREADY.format(owner=texting._owner(), sent=" ".join(sent))] if sent else [])])}
+    except Exception:
+        log.exception("daemons_levels: a turn goes out without how to text somebody")
+        return None
 
 
 def _quiet():
@@ -301,6 +348,8 @@ def register(ctx) -> None:
     ctx.register_hook("pre_llm_call", _on_turn)
     ctx.register_hook("pre_llm_call", _FORMS.on_pre_llm_call)         # C-748: the form's card, each turn
     ctx.register_hook("pre_llm_call", _on_passed)
+    ctx.register_hook("pre_llm_call", _on_texting)
+    ctx.register_tool(name="text_contact", toolset="daemons_texting", schema=texting.TOOL, handler=_text_contact, description="Text one of the owner's contacts, on their yes", emoji="🐾")
     ctx.register_hook("pre_gateway_dispatch", _DOOR.on_dispatch)
     ctx.register_hook("pre_tool_call", _GATE.on_pre_tool_call)
     ctx.register_hook("transform_llm_output", _on_reply)

@@ -384,6 +384,9 @@ def test_register_preloads_the_pools_provider(tmp_path, monkeypatch):
         def register_hook(self, *a):
             pass
 
+        def register_tool(self, **kw):
+            pass
+
     daemons_levels.register(Ctx())
     assert calls == ["daemons_pools"]
     fake.load_memory_provider = lambda name: (_ for _ in ()).throw(RuntimeError("x"))
