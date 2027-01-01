@@ -162,4 +162,26 @@ def test_hermes_is_given_the_tool(tmp_path, monkeypatch):
 def test_it_is_the_owners_yes_that_sends_and_the_model_is_told_so(x, monkeypatch):
     monkeypatch.setenv("DAEMONS_OWNER_NAME", "Alex")
     for got in (x.propose(CHAT, "Mom", "hi"), x.under(CHAT, "") and x.propose(CHAT, "Mom", "hi", "Hello")):
-        assert "Alex's yes sends it" in got["note"] and "Mom has nothing to approve" in got["note"]
+        assert "only Alex's yes sends it" in got["note"] and "Mom is not asked" in got["note"]
+
+
+@pytest.mark.parametrize("words", ["Love,\nChris and [Your Name]", "Hi [Name], it's Rover", "See you at <insert time>", "Hi {name}!", "Love, [my name here]", "Dear [Recipient's Name],"])
+def test_a_blank_left_in_the_words_goes_back_to_the_model(x, words):
+    for more in ({}, {"subject": "Hello"}):
+        got = x.propose(CHAT, "Mom", words, **more)
+        assert got == {"error": t.BLANK} and x.under(CHAT, "") is None
+    assert x.propose(CHAT, "Mom", "hi", words) == {"error": t.BLANK}
+
+
+@pytest.mark.parametrize("words", ["See you [maybe] at six", "I <3 you", "Your name came up at supper", "a [name tag] for the dog"])
+def test_and_brackets_that_are_only_brackets_go(x, words):
+    assert x.propose(CHAT, "Mom", words, "Hello")["ready"]
+
+
+@pytest.mark.parametrize("line", ["It's all set to go, no approval needed.", "She'll receive it shortly 💛", "Mom will approve it on her phone", "They will get it soon", "Mom should have it in a minute"])
+def test_a_line_that_says_it_goes_without_the_owner_is_taken_out(x, line):
+    """What a small model said over words that were still waiting for a yes."""
+    for more in ({}, {"subject": "Hello"}):
+        x.propose(CHAT, "Mom", "hi", **more)
+        out = x.under(CHAT, f"Woof!\n{line}")
+        assert out.startswith("Woof!\n\n") and line not in out and out.endswith("Send it? (yes or no)")

@@ -160,6 +160,9 @@ the two emails of 2026-12-31 went out. Closing it alone would have left him no w
   asked when it is put up and again as it goes. An answer to it is a letter like any other, and is answered as section 11 says.
 - **The owner is told the truth**: emailed, not sent, or not sure (the line dropped while it was going). It is never tried twice by itself. The model is
   told for half an hour what it emailed, so it neither denies it nor sends it again.
+- **What a small model got wrong in practice** (the live model, pretend tools): it signed one "... and [Your Name]", so words with a blank like that go back to
+  it to finish; and it said of a text still waiting that "no approval needed, she'll receive it shortly", so a line like that is taken out of the reply, as one
+  that says it was sent already is.
 - **The programs that email are closed to every shell in the gateway** (`people.mails`): `mail`, `sendmail` and their like, AppleScript's Mail, Python's
   `smtplib`, `curl smtp://`, `himalaya`, `gmail send`. In the owner's own chat the refusal names the tool; a timed job or a webhook has nobody to ask, so
   it is only refused. Reading mail is left alone. This stops the known ways, not a will to: a program nobody listed still runs. Writing code that

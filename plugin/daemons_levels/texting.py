@@ -70,7 +70,7 @@ TOOL = {"name": "text_contact", "description": (
 MAIL_TOOL = {"name": "email_contact", "description": (
                  "Email one of the owner's contacts, from you, in your own inbox. Only when the owner asks for an email: otherwise use text_contact. This is the only way to email: never "
                  "use mail, sendmail, AppleScript, Python or any other program. Give who, the subject and the words. The owner is then shown them under your reply and asked yes or no, "
-                 "and their yes sends it, so don't write a draft in your reply and don't ask first. When they leave the words to you, write them yourself."),
+                 "and their yes sends it, so don't write a draft in your reply and don't ask first. When they leave the words to you, write them yourself, and sign as Rover."),
              "parameters": {"type": "object", "required": ["who", "subject", "words"], "properties": {
                  "who": {"type": "string", "description": "The name on their contact card, such as Mom, or their email"},
                  "subject": {"type": "string", "description": "The subject line"},
@@ -78,11 +78,12 @@ MAIL_TOOL = {"name": "email_contact", "description": (
 HINT = ("When {owner} wants someone texted, in whatever words, call text_contact with who and the words; when they ask for an email, call email_contact. Each shows {owner} the words "
         "and asks for their yes. Don't write a draft in your reply, use no other program for it, and never say one was sent unless you are told here that it was.")
 ALREADY = "You have already sent, so don't send it again unless {owner} asks: {sent}"
-READY = ("Not sent yet. {owner} will see the words under your reply and be asked yes or no. {owner}'s yes sends it: {name} has nothing to approve. Don't repeat the words or say it was sent. "
+READY = ("Not sent yet. {owner} will see the words under your reply and be asked yes or no: only {owner}'s yes sends it, and {name} is not asked. Don't repeat the words, or say it was sent or will be. "
          "Answer with one short line, or just a woof.")
 NOBODY = "Nobody in the contacts is called that. They are: {names}. If it is none of them, ask {owner} who they mean."
 TWO = "More than one person is called that: {names}. Ask {owner} which one."
 NO_WORDS = "There are no words to send. Give the words."
+BLANK = "You left a blank in it, like [Your Name]. You are Rover: sign as yourself, fill in the rest, and call this again with the whole of it."
 NO_EMAIL = "There is no email on {name}'s card. Ask {owner} whether to text them instead."
 NO_BOX = "You have no inbox set up to email from, so nothing can be emailed. Say so. Don't try another way."
 WENT = "an email to {name}, “{subject}”: “{words}”"
@@ -98,7 +99,11 @@ _SEND = re.compile(_LEAD + r"(?:send|shoot)\s+(?P<who>\S.{0,60}?)\s+(?:a\s+|an\s
 _WARM = (r"(?:yes|yep|yeah|ok|okay|sure|perfect|wonderful|great|lovely|awesome|excellent|absolutely|definitely|send(?:\s+(?:it|that))?|love\s+it|go\s+ahead|do\s+it"
          r"|(?:(?:that|it)(?:'s|\s+is)|(?:that|it)?\s*(?:sounds|looks))\s+(?:good|great|perfect|wonderful|lovely))")
 _YES = re.compile(rf"(?:(?:oh|please|rover)\s+)*{_WARM}(?:\s+(?:{_WARM}|please|rover|now|thanks|thank\s+you))*")
-_WENT = re.compile(r"\b(?:sent|sending|delivered|on\s+(?:its|it's|the)\s+way)\b", re.I)
+_WENT = re.compile(r"\b(?:sent|sending|delivered|on\s+(?:its|it's|the)\s+way|approv\w+|(?:will|'ll|should|’ll)\s+(?:receive|get|have)\s+(?:it|this))\b", re.I)     # C-865: or that it goes without a yes
+
+
+# C-865: "Chris and [Your Name]" is what a small model wrote when it was asked to sign for two
+_BLANK = re.compile(r"[\[<{]\s?(?:(?:your|my|insert|enter|recipient|sender|owner)\b[^\]>}\n]{0,40}|(?:full\s|first\s|last\s)?name|date|time|signature)\s?[\]>}]", re.I)
 
 
 def is_yes(text: str) -> bool:
@@ -269,6 +274,8 @@ class Texting:
             return {"error": NOT_LET.format(name=card.name)}
         if not words:
             return {"error": NO_WORDS}
+        if _BLANK.search(words) or (email and _BLANK.search(subject)):
+            return {"error": BLANK}
         name = card.name if handle or who.lower().startswith(card.name.lower()) else card.name.split()[0]
         with self._lock:
             before = self._proposed.get(chat)
