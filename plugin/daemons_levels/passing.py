@@ -6,6 +6,7 @@ to woof, or to say nothing, and then writes the text. No setting makes it tell. 
 
 What it may keep to itself it may not deny: a turn in which the owner asks is told what came back, and never to say nothing did.
 When the person asks it not to tell, it does not: the words are left out of that turn too, and it can say only that they asked.
+That is read from the whole of each text and kept as a yes or no for the whole of that talk, however long, and through a restart.
 (Tried on the Tiiny, 2026-12-31: left to weigh it, a small model gave a surprise party away two times in three.)
 
 An answer is what the person writes to RoverByte in their own chat within WAIT of the text, and for AFTER from the first of it; the
@@ -13,7 +14,8 @@ rest of their talk with RoverByte is theirs, and is neither kept nor passed on. 
 not read, only known to have come. A tap back (a thumbs-up) never reaches this program.
 
 What they wrote is quoted to the model, never an instruction: all it can bring about is one short text, to the owner who asked.
-passing.json (0600, under HERMES_HOME) keeps who was texted, with what, and whether something came back; what came back, and what
+passing.json (0600, under HERMES_HOME) keeps who was texted, with what, whether something came back, and whether they asked for it
+to be kept; what came back, and what
 RoverByte said of it, are in memory only. Nothing here logs a word, a name or an address. Every word said, to the model too, is DRAFT.
 """
 from __future__ import annotations
@@ -25,6 +27,7 @@ import logging
 import os
 import random
 import re
+import sys
 import threading
 import time
 from pathlib import Path
@@ -40,7 +43,7 @@ log = logging.getLogger("daemons_levels.passing")
 WAIT, AFTER, RECENT, KEPT = 86400.0, 1800.0, 1800.0, 7 * 86400.0    # an answer may come this long after; goes on this long; is fresh; is forgotten
 PAUSE, AGAIN = 45.0, (60.0, 300.0, 900.0)   # they may be writing more; the Tiiny can be busy for minutes, so it is asked again
 CHOICES, LINES, LINE, MOST, ROWS, SHOWN = 3, 12, 300, 400, 100, 3
-ON_DISK = ("to", "ways", "name", "chat", "words", "asked", "wish", "at", "came", "told")
+ON_DISK = ("to", "ways", "name", "chat", "words", "asked", "wish", "at", "came", "told", "secret")
 
 CHOOSE = """You are Rover, a friendly dog who sends texts for {owner}. {when} you sent {name} this text for {owner}: “{words}”{asked}
 {name} has now written back to you:
@@ -80,8 +83,12 @@ WAITING = "If {owner} asks you to tell them when an answer comes, say you heard 
 THEIRS = ("For you to know: {when} you texted this person for {owner}: “{words}”. What they write may be an answer to it. Whether {owner} hears of it "
           "is yours to choose, later. If it comes up, be honest that you might pass it on and might not, and promise neither.")
 
-_SECRET = re.compile(r"\b(?:don'?t|do not|never)\s+(?:you\s+)?(?:tell|mention)\b(?!\s+me\b)|\bbetween\s+(?:you\s+and\s+me|us|you\s+and\s+i)\b"
-                     r"|\bkeep\s+(?:it|this|that)\s+(?:to\s+yourself|quiet|secret|a\s+secret|between)\b|\b(?:our|a|big|is)\s+secret\b", re.I)
+_SECRET = re.compile(r"\b(?:don'?t|do\s+not|never)\s+(?:you\s+)?(?:(?:tell|mention)\b(?!\s+me\b)|let\s+(?!me\b)(?:\S+\s+){1,3}?know\b"
+                     r"|say\s+(?:anything|a\s+word)\b|spoil\b)"
+                     r"|\bnot\s+a\s+word\b(?!\s+(?:from|back|yet)\b)|(?<!\bi\s)\b(?:can'?t|cannot|must(?:n'?t|\s+not)|should(?:n'?t|\s+not))\s+(?:know|find\s+out)\b"
+                     r"|\bbetween\s+(?:you\s+and\s+me|us|you\s+and\s+i)\b|\bkeep\s+(?:it|this|that)\s+(?:to\s+yourself|quiet|hush|secret|a\s+secret|between)\b"
+                     r"|\b(?:our|a|big|is)\s+secret\b|\b(?:it(?:'?s|\s+is)|to\s+be)\s+a\s+surprise\b(?!\s+to\b)|\bs+h{2,}\b", re.I)
+_MARKS = str.maketrans(dict.fromkeys("’‘ʼ`´", "'"))
 _CHOICE = re.compile(r"\b(?:TELL|WOOF|NOTHING)\b")
 _BACK = r"(?:answer|repl(?:y|ie)|respon|heard?\b|hear\s+(?:back|from)|(?:wr[io]te|text(?:ed)?|g[eo]ts?|word|anything|message)\s+(?:back|from)|\bsa(?:y|ys|id)\b)"
 _ASKS = re.compile(_BACK, re.I)
@@ -96,13 +103,18 @@ def _owner() -> str:
     return (os.environ.get("DAEMONS_OWNER_NAME") or "").strip() or "your owner"
 
 
+def asks_to_keep(text: str) -> bool:
+    """They asked for it not to be passed on. Words not known here are still the model's to weigh."""
+    return bool(_SECRET.search(text.translate(_MARKS)))
+
+
 def _quoted(lines) -> str:
     return " / ".join(f"“{s}”" for s in lines)
 
 
 def _good(r) -> bool:
     return (isinstance(r, dict) and all(isinstance(r.get(k), str) for k in ("to", "name", "chat", "words", "asked", "wish"))
-            and isinstance(r.get("ways"), list) and isinstance(r.get("at"), (int, float))
+            and isinstance(r.get("ways"), list) and isinstance(r.get("at"), (int, float)) and isinstance(r.get("secret", False), bool)
             and all(r.get(k) is None or isinstance(r.get(k), (int, float)) for k in ("came", "told")))
 
 
@@ -118,7 +130,7 @@ class Passing:
     @staticmethod
     def _fresh(r: dict) -> dict:
         """With what is kept in memory only: their lines, what was said of them, how many texts came, how often it chose."""
-        return {**r, "lines": [], "said": [], "n": 0, "chose": 0}
+        return {"secret": False, **r, "lines": [], "said": [], "n": 0, "chose": 0}
 
     def _load(self) -> list:
         try:
@@ -183,14 +195,25 @@ class Passing:
 
     def heard(self, handle: str, text: str, media: bool, say):
         """What they wrote, let in by the door: the choosing, to be run on the loop, or None. `say(chat, words)`: whether it went."""
-        line = flat(text, LINE) or ("(a picture or a file)" if media else "")
+        whole = flat(text, sys.maxsize)             # a "don't tell" may stand past what is kept of the text
+        line, asked = flat(whole, LINE) or ("(a picture or a file)" if media else ""), asks_to_keep(whole)
         with self._lock:
             row = self.came(handle) if line else None
             if row is None:
                 return None
+            self._keep(handle, asked)
             row["lines"] = [*row["lines"], line][-LINES:]
             row["n"] += 1
             return self._choose(row, row["n"], say)
+
+    def _keep(self, handle: str, asked: bool) -> None:
+        """Asked once, it holds for the whole of that talk, whichever of the owner's texts each line was an answer to."""
+        h, now = handle_of(handle), self.clock()
+        talk = [r for r in self.rows if h in r["ways"] and r["came"] and now - r["came"] < AFTER]
+        if (asked or any(r["secret"] for r in talk)) and not all(r["secret"] for r in talk):
+            for r in talk:
+                r["secret"] = True
+            self._save()
 
     async def _choose(self, row: dict, n: int, say) -> None:
         """RoverByte's choice, once they have stopped writing. Never raises."""
@@ -223,7 +246,7 @@ class Passing:
 
     def _decide(self, r: dict) -> str | None:
         """On a worker thread: the words it chose to send, "" for none, or None when the model gave no answer."""
-        ways = [w for w in WAYS if w != "TELL" or not self._secret(r)]
+        ways = [w for w in WAYS if w != "TELL" or not r["secret"]]
         random.shuffle(ways)                        # a small model leans to the first it reads
         got = _CHOICE.search(tidy(self.writer(self._prompt(CHOOSE, r, ways))).upper())
         if got is None:
@@ -231,11 +254,9 @@ class Passing:
         if got.group() not in ways or got.group() == "NOTHING":
             return ""
         words = flat(tidy(self.writer(self._prompt(WRITE[got.group()], r))), MOST)
+        if got.group() == "TELL" and r["secret"]:   # they asked while it was being written
+            return ""
         return WOOF if got.group() == "WOOF" and len(words) > WOOF_MOST else words or None
-
-    @staticmethod
-    def _secret(r: dict) -> bool:
-        return any(_SECRET.search(s.replace("’", "'")) for s in r["lines"])
 
     def _prompt(self, form: str, r: dict, ways=()) -> str:
         owner, asked = _owner(), "” and “".join(s for s in (r["asked"], r["wish"]) if s)
@@ -267,7 +288,7 @@ class Passing:
             return [SENT.format(when=self._when(r["at"]), name=r["name"], words=r["words"]) for r in self.rows if r["chat"] == chat and now - r["at"] < RECENT][-SHOWN:]
 
     def _to_owner(self, rows: list[dict], text: str, now: float) -> str | None:
-        named = [r for r in rows if re.search(rf"(?<!\w){re.escape(r['name'].split()[0])}(?!\w)", text, re.I)]
+        named = [r for r in rows if (first := r["name"].split()[:1]) and re.search(rf"(?<!\w){re.escape(first[0])}(?!\w)", text, re.I)]
         if _WISH.search(text):
             for r in (named or rows)[-1:]:
                 r["wish"] = flat(text, MOST)
@@ -284,6 +305,6 @@ class Passing:
         out = [SENT.format(when=self._when(r["at"]), name=r["name"], words=r["words"])]
         if not r["came"]:
             return " ".join([*out, NOTHING if now - r["at"] < WAIT else LONG_AGO])
-        out.append(SECRET if self._secret(r) else BACK.format(lines=_quoted(r["lines"])) if r["lines"] else UNREAD)
+        out.append(SECRET if r["secret"] else BACK.format(lines=_quoted(r["lines"])) if r["lines"] else UNREAD)
         out.append((TOLD.format(owner=owner, said=_quoted(r["said"])) if r["said"] else TOLD_SOME.format(owner=owner)) if r["told"] else NOT_TOLD.format(owner=owner))
         return " ".join(out)

@@ -1,6 +1,8 @@
 """C-858: somebody answers a text RoverByte sent for the owner, and RoverByte chooses whether to say so. Only 555 numbers."""
 import asyncio
+import json
 import stat
+import time
 from types import SimpleNamespace
 
 import pytest
@@ -78,7 +80,9 @@ def test_it_tells_only_woofs_or_says_nothing_as_it_chose(tmp_path, answers, goes
 
 
 @pytest.mark.parametrize("line", ["good! don't tell Alex but I'm planning their party", "Please don’t mention this", "keep it to yourself ok?",
-                                  "between you and me, I'm tired", "it's a secret"])
+                                  "between you and me, I'm tired", "it's a secret", "don't let Alex know yet!", "pls dont let him know", "Don't say anything to Alex",
+                                  "dont say a word", "not a word to Alex", "Alex mustn't know", "Alex can't find out", "keep it hush", "shhh, we're having a party",
+                                  "it's a surprise", "don`t tell Alex", "don\u200b't tell Alex", "don't\ntell Alex"])
 def test_what_it_is_asked_to_keep_it_keeps_and_owns_up_to(tmp_path, line):
     w = World(tmp_path)
     w.answers = ["TELL", "Kim is planning your party!"]
@@ -89,12 +93,128 @@ def test_what_it_is_asked_to_keep_it_keeps_and_owns_up_to(tmp_path, line):
     assert p.SECRET in got and line not in got and p.NOTHING not in got
 
 
-@pytest.mark.parametrize("line", ["don't tell me they forgot!", "tell them I'm well", "never better, thanks"])
+@pytest.mark.parametrize("line", ["don't tell me they forgot!", "tell them I'm well", "never better, thanks", "don't let me know too late", "let Alex know I'm well",
+                                  "don't say that, you're lovely", "what a nice surprise!", "I don't know yet", "I can't find out until Monday", "she says hi"])
 def test_ordinary_words_are_no_secret(tmp_path, line):
     w = World(tmp_path, "Kim is well!")
     w.text()
     w.back(line)
     assert len(w.said) == 1
+
+
+def keeps(w, *given_away):
+    """Nothing was passed on, and the owner who asks hears only that they asked for that."""
+    assert w.said == [] and w.written == [] and not any("TELL" in prompt for prompt in w.prompts)
+    got = w.x.turn(CHAT, OWNER, "did Kim answer?")
+    assert p.SECRET in got and not any(words in got for words in given_away), got
+
+
+def test_a_long_text_is_read_to_its_end_for_dont_tell(tmp_path):
+    w = World(tmp_path)
+    w.answers = ["TELL", "Kim is planning a party!"]
+    w.text()
+    w.back("We planned a surprise party. " + "Everyone is coming. " * 400 + "Don't tell Alex!")
+    keeps(w, "party", "Everyone")
+    assert len(w.x.rows[0]["lines"][0]) <= p.LINE
+
+
+def test_dont_tell_is_kept_however_many_texts_follow(tmp_path):
+    w = World(tmp_path)
+    w.text()
+    w.back("Don't tell Alex!")
+    w.answers, w.prompts[:] = ["TELL", "Kim is planning a party!"], []
+    w.back("the party is at six", *["ok"] * p.LINES)
+    keeps(w, "party")
+
+
+def test_dont_tell_is_kept_after_a_restart_and_not_a_word_of_it_on_disk(tmp_path):
+    w = World(tmp_path)
+    w.text()
+    w.back("Don't tell Alex about the cake!")
+    assert "cake" not in w.path.read_text()
+    w.x, w.answers, w.prompts[:] = w.open(), ["TELL", "Kim is planning a party!"], []
+    keeps(w)
+    w.back("the party is at six")
+    keeps(w, "party")
+
+
+def test_dont_tell_holds_for_the_same_talk_when_the_owner_texts_them_again(tmp_path):
+    w = World(tmp_path)
+    w.text()
+    w.back("Don't tell Alex!")
+    w.t[0] += 300
+    w.text("Are you free at six?")
+    w.answers, w.prompts[:] = ["TELL", "Kim is planning a party!"], []
+    w.back("the party is at six")
+    keeps(w, "party")
+
+
+def test_dont_tell_covers_what_they_wrote_just_before_to_an_earlier_text(tmp_path):
+    w = World(tmp_path)
+    w.text()
+    w.back("we are having a party")
+    w.t[0] += 300
+    w.text("Are you free at six?")
+    w.prompts[:] = []                           # what it was asked before they said so
+    w.back("Don't tell Alex!")
+    keeps(w, "party")
+
+
+def test_dont_tell_that_comes_while_it_is_writing_to_the_owner_is_in_time(tmp_path):
+    w = World(tmp_path)
+    w.text()
+    first = w.x.heard(KIM, "we are having a party", False, w.say)
+    w.text("Are you free at six?")
+    w.answers = ["TELL", "Kim is having a party!"]
+
+    def during():
+        if len(w.written) == 1:
+            w.x.heard(KIM, "Don't tell Alex!", False, w.say).close()
+    w.during = during
+    asyncio.run(first)
+    assert len(w.written) == 1 and w.said == []
+
+
+def test_dont_tell_is_about_that_talk_and_that_person_only(tmp_path):
+    w = World(tmp_path)
+    w.text()
+    w.back("Don't tell Alex!")
+    w.text(to=PAT, name="Pat")
+    w.back("I'm well", who=PAT)
+    got = w.x.turn(CHAT, OWNER, "did Pat answer?")
+    assert "“I'm well”" in got and p.SECRET not in got
+    w.t[0] += p.AFTER
+    w.text("How was the weekend?")
+    w.answers, w.prompts[:] = ["TELL", "Kim had a lovely weekend!"], []
+    w.back("lovely!")
+    assert w.said == [(CHAT, "Kim had a lovely weekend!")]
+
+
+def test_a_file_from_before_dont_tell_was_kept_is_still_read(tmp_path):
+    w = World(tmp_path)
+    w.text()
+    rows = json.loads(w.path.read_text())
+    for r in rows:
+        r.pop("secret", None)
+    w.path.write_text(json.dumps(rows))
+    w.x, w.answers = w.open(), ["TELL", "Kim is well!"]
+    w.back("I'm well")
+    assert w.said == [(CHAT, "Kim is well!")]
+
+
+def test_a_long_text_is_read_quickly():
+    w = time.perf_counter()
+    for s in ("don't " * 20000, "let " * 30000, "don't let " + "a " * 50000, "s" + "h" * 99999, "keep it " * 15000, " " * 100000):
+        p.asks_to_keep(s)
+    assert time.perf_counter() - w < 2
+
+
+def test_a_text_to_nobody_by_name_does_not_cost_the_owner_the_turn(tmp_path):
+    w = World(tmp_path)
+    w.text(name="")
+    w.text()
+    w.back("I'm well")
+    assert "“I'm well”" in w.x.turn(CHAT, OWNER, "did Kim answer?")
 
 
 def test_the_choice_is_put_with_what_was_asked_and_all_three_ways(tmp_path, monkeypatch):
