@@ -144,6 +144,13 @@ class Notices:
             self._save(d)
             return d["hush"]
 
+    def hushed(self) -> bool:
+        """"Quiet today" was said, and it is not yet morning. Settings that cannot be read are quiet too."""
+        try:
+            return self.clock() < self._load()["hush"]
+        except Said:
+            return True
+
     def change(self, b: dict) -> None:
         """One setting at a time: {kind, on} | {lane, on} | {quiet: [from, until]} | {most} | {to} | {hush: false}"""
         if b == {"hush": False}:

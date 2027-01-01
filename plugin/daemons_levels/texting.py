@@ -16,6 +16,7 @@ import os
 import re
 import threading
 import time
+import urllib.error
 import urllib.request
 
 from . import contacts, people
@@ -74,18 +75,24 @@ def find(rest: str, cards) -> tuple[list, str]:
 
 
 def write(prompt: str) -> str | None:
-    """One line from Hermes's own model, with no tools."""
+    """A line or two from Hermes's own model, with no tools. Asked not to think first (C-858): the Tiiny then answers in about a second,
+    where its thinking could take the whole minute and no line came. A model that knows no such setting is asked without it."""
     try:
         from hermes_cli.config import read_raw_config
         m = read_raw_config()["model"]
-        req = urllib.request.Request(m["base_url"].rstrip("/") + "/chat/completions", method="POST",
-            data=json.dumps({"model": m["default"], "max_tokens": 1500, "messages": [{"role": "user", "content": prompt}]}).encode(),
-            headers={"content-type": "application/json", "authorization": f"Bearer {m.get('api_key') or 'none'}"})
-        with urllib.request.urlopen(req, timeout=60) as r:
-            return json.loads(r.read())["choices"][0]["message"]["content"]
+        for more in ({"chat_template_kwargs": {"enable_thinking": False}}, {}):
+            req = urllib.request.Request(m["base_url"].rstrip("/") + "/chat/completions", method="POST",
+                data=json.dumps({"model": m["default"], "max_tokens": 1500, "messages": [{"role": "user", "content": prompt}], **more}).encode(),
+                headers={"content-type": "application/json", "authorization": f"Bearer {m.get('api_key') or 'none'}"})
+            try:
+                with urllib.request.urlopen(req, timeout=60) as r:
+                    return json.loads(r.read())["choices"][0]["message"]["content"]
+            except urllib.error.HTTPError as e:
+                if not more or e.code not in (400, 422):
+                    raise
     except Exception as e:
         log.warning("daemons_levels: no line could be written: %s", type(e).__name__)
-        return None
+    return None
 
 
 def tidy(words: str | None) -> str:
@@ -97,7 +104,7 @@ class Texting:
     def __init__(self, reader=contacts.read, skip=lambda: set(), writer=write, clock=time.monotonic, why=lambda handle, how: None):
         self.why = why                              # C-841: people.py, so a no is said before a line is written
         self.reader, self.skip, self.writer, self.clock = reader, skip, writer, clock
-        self._waiting: dict[str, tuple] = {}        # chat -> (when, name, handle, words)
+        self._waiting: dict[str, tuple] = {}        # chat -> (when, handle, name, words, asked)
         self._lock = threading.Lock()
 
     # ---- on the gateway's loop
@@ -120,7 +127,7 @@ class Texting:
             return None                             # nobody in the contacts: it is talk
         return "text", text
 
-    # ---- on a worker thread: [("text", words to the owner) | ("to", (handle, name, words))]
+    # ---- on a worker thread: [("text", words to the owner) | ("to", (handle, name, words, what the owner asked if a line was written))]
     def answer(self, chat: str, cmd: str, text: str) -> list[tuple]:
         if cmd == "textno":
             return [("text", KEPT)]
@@ -141,7 +148,7 @@ class Texting:
         first = card.name if asked[0].lower().startswith(card.name.lower()) else card.name.split()[0]
         if after.lstrip().startswith(":"):
             words = after.lstrip()[1:].strip()[:MOST]
-            return [("to", (handle, first, words))] if words else [("text", WHAT.format(name=first))]
+            return [("to", (handle, first, words, ""))] if words else [("text", WHAT.format(name=first))]
         if not re.search(r"\w", after):
             return [("text", WHAT.format(name=first))]
         owner = (os.environ.get("DAEMONS_OWNER_NAME") or "").strip() or "my owner"
@@ -149,7 +156,7 @@ class Texting:
         if not words:
             return [("text", CANT.format(name=first))]
         with self._lock:
-            self._waiting[chat] = (self.clock(), handle, first, words)
+            self._waiting[chat] = (self.clock(), handle, first, words, text.strip()[:MOST])
         return [("text", DRAFT.format(name=first, handle=handle, words=words))]
 
 
@@ -200,7 +207,7 @@ async def send(adapter, handle: str, words: str, chat: str | None = None):
     return lambda: _went(adapter, handle, words, since, chat)
 
 
-async def settle(look, say, name: str, sleep=asyncio.sleep) -> None:
+async def settle(look, say, name: str, sleep=asyncio.sleep) -> bool | None:
     """Look until it is known whether a text went, and tell the owner once. It is never sent again."""
     waited, went, told_so = 0.0, await look(), False
     while went is None and waited < GIVE_UP:
@@ -212,3 +219,4 @@ async def settle(look, say, name: str, sleep=asyncio.sleep) -> None:
         went = await look()
     log.info("daemons_levels: that text to a contact %s", {True: "went", False: "did not go", None: "could not be found"}[went])
     await say((UNSURE if went is None else SENT if went else NOT_SENT).format(name=name))
+    return went

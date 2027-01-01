@@ -61,7 +61,7 @@ HELP_OTHERS = ("• call {name}: talk with {name} instead of me",
                "• @{name}: hello: ask {name} just one thing",
                "• go home (or end, exit, quit): brings RoverByte back")
 HELP_ADMIN = "• who's waiting: people not on your list, for you to approve"
-HELP_TEXT = "• text Mom: hello: I'll text someone in my contacts"
+HELP_TEXT = "• text Mom: hello: I'll text someone in my contacts. If they answer, I might tell you"
 HELP_LEAD = "• let me speak with Bootrom, open questions, open a ticket for art: your project's daemons"
 HELP_ANSWERS = "• when a daemon texts you, swipe on it to answer, or start with its name. Quiet today: no more until morning"
 HELP_HERE = "Here now: {names}"
@@ -85,6 +85,7 @@ class Replies:
         self.admin = None                   # register(): C-765
         self.lead = None                    # register(): C-767
         self.answers = None                 # register(): C-850
+        self.passing = None                 # register(): C-858
         self._busy: set[str] = set()        # chats with an answer waiting or running: touched only on the loop
 
     def _executor(self):
@@ -116,14 +117,17 @@ class Replies:
                 out = [("text", DOWN)]
             for kind, what in out:
                 if kind == "to":            # C-792: a text to one of the contacts, then whether it went
+                    row = await loop.run_in_executor(self._executor(), self.passing.sent, chat, *what) if self.passing is not None else None
                     try:
                         sent = await texting.send(adapter, what[0], what[2])
                     except Exception:
                         log.exception("daemons_levels: could not text a contact")
                         sent = False
                     if callable(sent):
-                        unsure.append((sent, what[1]))
+                        unsure.append((sent, what[1], row))
                         continue
+                    if row is not None and not sent:
+                        self.passing.unsent(row)
                     kind, what = "text", (texting.SENT if sent else texting.NOT_SENT).format(name=what[1])
                 if kind == "daemon":        # C-850: a daemon's own words, so a swipe on them goes to that daemon
                     kind, (what, about) = "text", what
@@ -140,8 +144,10 @@ class Replies:
                     break
         finally:
             self._busy.discard(chat)
-        for look, name in unsure:           # minutes, perhaps: the chat is free for other commands meanwhile
-            await texting.settle(look, lambda words: self._deliver(adapter, chat, "text", words), name)
+        for look, name, row in unsure:      # minutes, perhaps: the chat is free for other commands meanwhile
+            went = await texting.settle(look, lambda words: self._deliver(adapter, chat, "text", words), name)
+            if row is not None and went is False:
+                self.passing.unsent(row)
 
     async def _deliver(self, adapter, chat, kind, what) -> bool:
         try:

@@ -305,3 +305,14 @@ def test_an_empty_choice_keeps_its_number(w):
     tell(w, question(w, 1, choices=("Now", "\u200b", "Wait")))
     lines = w.sent[0][1].split("\n")
     assert "1 Now" in lines and "2 …" in lines and "3 Wait" in lines
+
+
+def test_quiet_today_can_be_asked_about_and_settings_that_cannot_be_read_are_quiet(w):
+    """C-858: RoverByte says nothing of an answer meanwhile."""
+    assert w.n.hushed() is False
+    until = w.n.hush(True)
+    assert w.n.hushed() is True
+    w.now = until + 1
+    assert w.n.hushed() is False
+    w.path.write_text("{")
+    assert w.n.hushed() is True

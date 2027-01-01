@@ -9,7 +9,7 @@ from __future__ import annotations
 import importlib
 import logging
 
-from . import answers, attach, mail, notices, once, people, post, redact, refs, rooms
+from . import answers, attach, mail, notices, once, passing, people, post, redact, refs, rooms
 from .admin import Admin
 from .contacts import Contacts, default_contacts_path
 from .manners import Manners, install as install_manners
@@ -126,6 +126,21 @@ def _on_turn(platform: str = "", sender_id: str = "", **kw):
         return {"context": ctx} if ctx else None
     except Exception:
         log.exception("daemons_levels: a group turn goes out without its manners")
+        return None
+
+
+def _on_passed(platform: str = "", sender_id: str = "", user_message="", **kw):
+    """pre_llm_call, C-858: what became of the texts RoverByte sent for the owner. Its own hook, so a failure costs only itself."""
+    try:
+        if _DOOR is None or getattr(_DOOR, "passing", None) is None or _FORMS is None:
+            return None
+        plat = platform or _FORMS._env("HERMES_SESSION_PLATFORM", "") or ""
+        if str(getattr(plat, "value", plat)).lower() != PLATFORM:
+            return None
+        ctx = _DOOR.passing.turn(_FORMS._env("HERMES_SESSION_CHAT_ID", "") or "", sender_id or _FORMS._env("HERMES_SESSION_USER_ID", "") or "", user_message)
+        return {"context": ctx} if ctx else None
+    except Exception:
+        log.exception("daemons_levels: a turn goes out without what became of the texts sent for the owner")
         return None
 
 
@@ -271,6 +286,10 @@ def register(ctx) -> None:
     if _DOOR.replies.texting is None:
         contacts = _DOOR.contacts
         _DOOR.replies.texting = Texting(skip=contacts.skipped, why=lambda handle, how: _DOOR.people.why(handle, how))
+    if _DOOR.passing is None:
+        door = _DOOR                                            # C-858: somebody answered; whether to say so is RoverByte's choice
+        _DOOR.passing = passing.Passing(passing.default_passing_path(default_home()), owners=lambda: door.owners, quiet=lambda: door.notices is not None and door.notices.hushed())
+    _DOOR.replies.passing = _DOOR.passing
     if _DOOR.manners is None:
         cls = _bluebubbles_class()                              # C-792: manners in a group
         m = Manners()
@@ -281,6 +300,7 @@ def register(ctx) -> None:
     _NAMES = _DOOR.replies.names                                # one count of files, for commands and for replies
     ctx.register_hook("pre_llm_call", _on_turn)
     ctx.register_hook("pre_llm_call", _FORMS.on_pre_llm_call)         # C-748: the form's card, each turn
+    ctx.register_hook("pre_llm_call", _on_passed)
     ctx.register_hook("pre_gateway_dispatch", _DOOR.on_dispatch)
     ctx.register_hook("pre_tool_call", _GATE.on_pre_tool_call)
     ctx.register_hook("transform_llm_output", _on_reply)
