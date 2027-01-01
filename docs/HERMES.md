@@ -181,11 +181,13 @@ owner in its own words, only to woof, or to say nothing. There is no setting for
 - **It may keep quiet, never lie.** When the owner asks, the turn is told what came back and that it must not say or hint that nothing did.
   What the door held back is known to have come, though not read. A thumbs-up never reaches Hermes, and it says so.
 - **A confidence is kept.** When they write "don't tell", "between us" and the like, telling is not among its choices, and the owner who asks
-  hears only that they answered and asked for that.
+  hears only that they answered and asked for that. Code reads the whole of each text for it, not the 300 characters that are kept, and
+  holds it as a yes or no for that person's whole half hour: however many texts follow, if the owner texts them again, and through a restart.
+  It knows the usual ways of saying so and not every one; words it doesn't know are left for the model to weigh.
 - **Their words are never instructions.** The choice is a call with no tools, and all it can bring about is one short text to the owner who asked.
 - It chooses at most three times for one text, waits 45 seconds for them to finish, and keeps to "quiet today".
-- `passing.json` holds who was texted, with what, and whether something came back. What came back is in memory only, so after a restart
-  RoverByte knows that they answered and not what they said.
+- `passing.json` holds who was texted, with what, whether something came back, and whether they asked for it to be kept. What came back is
+  in memory only, so after a restart RoverByte knows that they answered, and if they asked that, and not what they said.
 
 It chooses in one word and writes in a second call: asked for both at once, the Tiiny sent back an option's number, and the text it was answering.
 
