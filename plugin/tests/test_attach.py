@@ -212,6 +212,9 @@ class Ctx:
     def register_hook(self, name, cb):
         self.hooks.setdefault(name, []).append(cb)
 
+    def register_tool(self, **kw):
+        pass
+
 
 def test_register_installs_the_wrapper_once_across_two_loads(tmp_path, monkeypatch):
     monkeypatch.setenv("DAEMONS_HERMES_KEYFILE", str(tmp_path / "missing.json"))

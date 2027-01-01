@@ -336,16 +336,27 @@ def in_gateway(argv=None) -> bool:
 
 # ---- Hermes's own model has a shell, and programs there that text anyone at all. This stops the known ones, not a will to
 
-_AROUND = re.compile(r"\bimsg\b[^|;&\n]*\bsend\b|\btell\s+app(?:lication)?\b[^\n]{0,20}\bMessages\b|\bApplication\(\s*[\"']Messages\b"
+_AROUND = re.compile(r"\bimsg\b[^|;&]*\b(?:send|rpc|react|typing)\b|\btell\s+app(?:lication)?\b[^\n]{0,20}\bMessages\b|\bApplication\(\s*[\"']Messages\b"
                      r"|\bcom\.apple\.(?:MobileSMS|iChat)\b|/api/v1/(?:message/(?!query)|chat/new)", re.I)
 USE_TEXT = "Texts go only to people in the contacts. Tell the owner to text: text NAME: the words"
+USE_TOOL = "No text goes that way, and no other program will send one. Call the tool text_contact with who and the words."     # C-862: in the owner's own chat
+
+
+def _strings(v):
+    if isinstance(v, dict):
+        for x in v.values():
+            yield from _strings(x)
+    elif isinstance(v, (list, tuple, set)):
+        for x in v:
+            yield from _strings(x)
+    elif v is not None:
+        yield str(v)
 
 
 def around(args) -> bool:
-    try:
-        return bool(_AROUND.search(json.dumps(args, ensure_ascii=False).replace("\\", "")))
-    except (TypeError, ValueError):
-        return bool(_AROUND.search(str(args)))
+    """C-862: read as it was written, never as JSON: there a line's end is a letter n, and "ntell application" is no word of AppleScript's."""
+    flat = re.sub(r"\\[nrt]|\s", " ", " ".join(_strings(args)))
+    return bool(_AROUND.search(flat.replace("\\", "")))
 
 
 # ---- for EUDAIMONIA, on this Mac alone

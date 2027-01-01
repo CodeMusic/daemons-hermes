@@ -10,10 +10,13 @@ from daemons_levels import door as door_mod
 
 class Ctx:
     def __init__(self):
-        self.hooks = {}
+        self.hooks, self.tools = {}, {}
 
     def register_hook(self, name, cb):
         self.hooks.setdefault(name, []).append(cb)
+
+    def register_tool(self, name, toolset, schema, handler, **kw):
+        self.tools[name] = (toolset, schema, handler)
 
 
 def test_register_adds_the_door_hook_and_no_thread(tmp_path, monkeypatch):
@@ -131,3 +134,19 @@ def test_nudges_read_as_hermes_reads_them():
     assert nudges_on({"memory": {"nudge_interval": "soon"}, "skills": None}) == \
         ["memory.nudge_interval", "skills.creation_nudge_interval"]                      # unreadable: on (fail closed)
     assert nudges_on(None) == ["memory.nudge_interval", "skills.creation_nudge_interval"]
+
+
+def test_register_gives_the_model_the_texting_tool(tmp_path, monkeypatch):
+    """C-862: and no guest may use it, whatever their level's tools."""
+    from daemons_levels.levels import allowed
+    monkeypatch.setenv("DAEMONS_HERMES_KEYFILE", str(tmp_path / "missing.json"))
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path / "home"))
+    monkeypatch.setattr(daemons_levels, "_DOOR", None)
+    ctx = Ctx()
+    daemons_levels.register(ctx)
+    toolset, schema, handler = ctx.tools["text_contact"]
+    assert handler == daemons_levels._text_contact and schema["name"] == "text_contact" and toolset == "daemons_texting"
+    assert schema["parameters"]["required"] == ["who", "words"]
+    assert not any(allowed({"tools": k, "web": True}, "text_contact") for k in ("creative", "chat"))
+    y = (Path(daemons_levels.__file__).parent / "plugin.yaml").read_text()
+    assert "provides_tools:\n  - text_contact\n" in y

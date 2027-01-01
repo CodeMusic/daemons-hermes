@@ -8,3 +8,5 @@ provides_hooks:
   - pre_llm_call
   - transform_llm_output
   - transform_tool_result
+provides_tools:
+  - text_contact

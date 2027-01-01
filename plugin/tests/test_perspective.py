@@ -141,8 +141,11 @@ def test_register_adds_pre_llm_call(tmp_path, monkeypatch):
         def register_hook(self, name, cb):
             hooks.setdefault(name, []).append(cb)
 
+        def register_tool(self, **kw):
+            pass
+
     daemons_levels.register(Ctx())
-    assert hooks["pre_llm_call"] == [daemons_levels._on_turn, daemons_levels._FORMS.on_pre_llm_call, daemons_levels._on_passed]
+    assert hooks["pre_llm_call"] == [daemons_levels._on_turn, daemons_levels._FORMS.on_pre_llm_call, daemons_levels._on_passed, daemons_levels._on_texting]
     d = daemons_levels._DOOR                                      # Task 6: the door answers with the same Forms
     assert d.forms is daemons_levels._FORMS and d.replies.forms is d.forms and d.replies.hub is d.hub
     assert d.replies.home == tmp_path / "home" and d.forms.timeout == 1.0

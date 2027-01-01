@@ -136,6 +136,21 @@ both kept first. Someone the owner lets in by text gets a card. Contacts that ca
 `texting.py`, in the owner's own DM only: "text Mom and ask how she is" shows a line, and "yes" sends it; "text Mom: words"
 sends those words at once. To the top number on the card, never through the model's own tools.
 
+**Asked in any other words** (C-862, the user 2026-12-31). Those wordings are read by code. "Mom is here, can you send her something?" is not
+one, so it goes to Hermes's model, which had no way of its own to text. It sent two emails and called them sent; then it tried `imsg send`,
+`imsg rpc`, AppleScript and Python in turn. Nothing arrived. So now:
+
+- **The model has a tool, `text_contact`** (who, words). It sends nothing. The words go below its reply with "Send it? (yes or no)", put there by
+  code, and only then is a "yes" waited for. Words the owner was never shown cannot go. A line of the reply that says it was sent is taken out.
+  One text at a time, in the owner's own DM only; what they answer is C-858's, as with any other text.
+- **Each turn there says so** in a sentence, and what was sent in the last half hour. Offered the tool alone among eighty, the Tiiny reached
+  for it first in none of four replays; told of it, the two that finished used it, and asked what the text should say.
+- **A warm yes is a yes**: "wonderful, please", "perfect", "love it". "Great but shorter" is not, nor is any question.
+- **The check on the shell** (C-841, `people.around`) let `imsg rpc` past, and a `tell application` that opened a line: it read the command as
+  JSON, where a line's end is a letter n. Both are closed, and in the owner's own chat the refusal now names the tool.
+
+The shell's own `mail` is not closed: see C-862.
+
 ### When they answer (C-858, the user 2026-12-31)
 
 *"Rover can choose to, but it not required to. Maybe he just woofs or barks, really up to him. I could ask for him to, but I like

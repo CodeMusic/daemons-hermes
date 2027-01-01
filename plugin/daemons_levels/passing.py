@@ -260,6 +260,12 @@ class Passing:
             row = self._open(sender)
             return THEIRS.format(owner=_owner(), when=self._when(row["at"]), words=row["words"]) if row else None
 
+    def lately(self, chat: str) -> list[str]:
+        """C-862: what was just sent from this chat, so it is not sent twice. Whether anything came back is not said here: that is RoverByte's to choose."""
+        with self._lock:
+            now = self.clock()
+            return [SENT.format(when=self._when(r["at"]), name=r["name"], words=r["words"]) for r in self.rows if r["chat"] == chat and now - r["at"] < RECENT][-SHOWN:]
+
     def _to_owner(self, rows: list[dict], text: str, now: float) -> str | None:
         named = [r for r in rows if re.search(rf"(?<!\w){re.escape(r['name'].split()[0])}(?!\w)", text, re.I)]
         if _WISH.search(text):

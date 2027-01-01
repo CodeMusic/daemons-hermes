@@ -386,7 +386,7 @@ def test_register_puts_the_check_on_and_opens_the_book_only_in_a_gateway(tmp_pat
     monkeypatch.setattr(d.people, "serve", lambda x, rooms=None, notices=None: opened.append(x) or joined.append(rooms) or "open")
     A = adapter()
     monkeypatch.setattr(d, "_bluebubbles_class", lambda: A)
-    ctx = type("C", (), {"register_hook": lambda *a: None})()
+    ctx = type("C", (), {"register_hook": lambda *a: None, "register_tool": lambda *a, **kw: None})()
     d.register(ctx)
     assert d._DOOR.guests_refused is None and hasattr(A._api_post, "_daemons_people") and opened == []
     monkeypatch.setenv("BLUEBUBBLES_HOME_CHANNEL", "rover@example.com")
@@ -408,7 +408,7 @@ def test_the_owners_shell_cannot_text_a_stranger(monkeypatch):
     from daemons_levels.gate import Gate
     g = Gate(NS(owners={ME}, gateway=None))
     monkeypatch.setattr(g, "_who", lambda: (ME, "c", False, True))
-    assert p.USE_TEXT in json.dumps(g.on_pre_tool_call("terminal", {"command": f"imsg send --to {OUT}"}))
+    assert p.USE_TOOL in json.dumps(g.on_pre_tool_call("terminal", {"command": f"imsg send --to {OUT}"}))
     assert g.on_pre_tool_call("terminal", {"command": "ls"}) is None
 
 
@@ -496,3 +496,28 @@ def test_the_switch_never_stops_the_owners_own_email(w, tmp_path, monkeypatch):
     hub.level = Known.level
     went.clear()
     assert not post._deliver(to("me@example.com"), "hi", []) and "send_message" not in went      # no longer the owner's
+
+
+# ---- C-862: what a model found on 2026-12-31, when it was refused once and went on trying
+
+def test_the_ways_round_that_were_found_are_closed():
+    say = '{"jsonrpc":"2.0","id":1,"method":"send","params":{"to":"%s","text":"hi"}}' % OUT
+    for bad in ({"command": f"echo '{say}' | timeout 10 imsg rpc --json 2>&1"}, {"code": f"msg = {say!r}\nsubprocess.run(\n    ['imsg', 'rpc', '--json'],\n    input=msg)"},
+                {"command": "python3 -c \"\nimport subprocess\nscript = '''\ntell application \\\"Messages\\\"\n    send \\\"hi\\\" to b\nend tell\n'''\n\""},
+                {"code": "s = 'activate\\ntell application \"Messages\"'"}, {"command": "imsg react --chat-id 1"}, {"argv": ["imsg", "send", "--to", OUT]},
+                {"code": "subprocess.run(['imsg',\n  'send'])"}):
+        assert p.around(bad), bad
+    for ok in ({"command": "imsg chats --limit 30 --json | python3 -c \"print('rpc')\""}, {"command": "timeout 10 imsg --help 2>&1"}, {"command": "imsg history --chat-id 3"},
+               {"pattern": "sendmail"}, {"text": "intel application notes, Messages and all"}):
+        assert not p.around(ok), ok
+
+
+def test_the_owners_own_chat_is_told_of_the_tool_and_a_timed_job_is_not(monkeypatch):
+    from types import SimpleNamespace as NS
+    from daemons_levels import gate
+    g, bad = gate.Gate(NS(owners={ME}, gateway=None)), {"command": f"imsg send --to {OUT}"}
+    monkeypatch.setattr(g, "_who", lambda: (ME, "c", False, True))
+    assert "text_contact" in json.dumps(g.on_pre_tool_call("terminal", bad))
+    monkeypatch.setattr(g, "_who", lambda: None)
+    monkeypatch.setattr(gate, "in_gateway", lambda: True)
+    assert "text_contact" not in json.dumps(g.on_pre_tool_call("terminal", bad))
