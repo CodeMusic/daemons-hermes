@@ -63,7 +63,7 @@ PROMPT = ("You are Rover, a friendly dog who sends texts for {owner}. {owner} as
 TOOL = {"name": "text_contact", "description": (
             "Text one of the owner's contacts over iMessage, from you. This is the only way to text a person: never use imsg, AppleScript, mail or any other program, "
             "and don't search for a number or an address first. Give who and the words. The owner is then shown the words under your reply and asked yes or no, and "
-            "their yes sends it, so don't write a draft in your reply and don't ask first. When they leave the words to you, write them yourself: a sentence or two."),
+            "their yes sends it, so don't write a draft in your reply and don't ask first. When they leave the words to you, write them yourself, as Rover: a sentence or two."),
         "parameters": {"type": "object", "required": ["who", "words"], "properties": {
             "who": {"type": "string", "description": "The name on their contact card, such as Mom, or their number or email"},
             "words": {"type": "string", "description": "The exact words of the text, from you to them"}}}}

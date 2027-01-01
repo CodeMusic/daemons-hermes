@@ -185,3 +185,8 @@ def test_a_line_that_says_it_goes_without_the_owner_is_taken_out(x, line):
         x.propose(CHAT, "Mom", "hi", **more)
         out = x.under(CHAT, f"Woof!\n{line}")
         assert out.startswith("Woof!\n\n") and line not in out and out.endswith("Send it? (yes or no)")
+
+
+def test_the_model_is_told_whose_name_to_write_in():
+    """It signed a text "from, the agent"."""
+    assert all("as Rover" in tool["description"] for tool in (t.TOOL, t.MAIL_TOOL)) and "Rover" in t.BLANK
