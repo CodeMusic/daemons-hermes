@@ -2,6 +2,7 @@
 import asyncio
 import json
 import stat
+import threading
 import time
 from types import SimpleNamespace
 
@@ -33,6 +34,7 @@ class World:
     def __init__(self, tmp_path, *answers):
         self.t, self.prompts, self.said, self.slept, self.hush = [1_800_000_000.0], [], [], [], False
         self.path, self.during, self.written = tmp_path / "plugins" / "passing.json", lambda: None, []
+        self.judged, self.judges = [], "NO"         # what it was asked of a confidence, and what it says
         self.answers = [s for a in answers for s in chose(a)]
         self.x = self.open()
 
@@ -40,6 +42,9 @@ class World:
         return p.Passing(self.path, owners=lambda: {OWNER, OWNER2}, book=lambda: CARDS, writer=self.write, quiet=lambda: self.hush, clock=lambda: self.t[0], sleep=self.sleep)
 
     def write(self, prompt):
+        if prompt.startswith(p.JUDGE.split("{")[0]):
+            self.judged.append(prompt)
+            return self.judges(prompt) if callable(self.judges) else self.judges
         (self.prompts if "one word only" in prompt else self.written).append(prompt)
         self.during()
         return self.answers.pop(0) if self.answers else None
@@ -82,7 +87,13 @@ def test_it_tells_only_woofs_or_says_nothing_as_it_chose(tmp_path, answers, goes
 @pytest.mark.parametrize("line", ["good! don't tell Alex but I'm planning their party", "Please don’t mention this", "keep it to yourself ok?",
                                   "between you and me, I'm tired", "it's a secret", "don't let Alex know yet!", "pls dont let him know", "Don't say anything to Alex",
                                   "dont say a word", "not a word to Alex", "Alex mustn't know", "Alex can't find out", "keep it hush", "shhh, we're having a party",
-                                  "it's a surprise", "don`t tell Alex", "don\u200b't tell Alex", "don't\ntell Alex"])
+                                  "it's a surprise", "don`t tell Alex", "don\u200b't tell Alex", "don't\ntell Alex",
+                                  "don't breathe a word", "never breathe a word of it", "remember not to tell Alex", "don't let on", "do not let on I told you",
+                                  "Mum’s the word!", "lips sealed please", "keep your lips sealed", "tell him nothing", "tell Alex nothing yet", "tell your mum nothing, ok?",
+                                  "say nothing to Alex", "say nothing about Saturday", "nobody can know", "no one must know yet", "nobody else should find out",
+                                  "it's our little secret", "keep this under your hat", "keep it under wraps", "don't repeat this", "don't share this with Alex",
+                                  "don't pass this on", "off the record, I'm leaving", "don't tell you-know-who", "don't mention me",
+                                  "we can't know for sure but don't tell Alex", "it's not a secret that I'm late, but the party is a secret"])
 def test_what_it_is_asked_to_keep_it_keeps_and_owns_up_to(tmp_path, line):
     w = World(tmp_path)
     w.answers = ["TELL", "Kim is planning your party!"]
@@ -94,7 +105,12 @@ def test_what_it_is_asked_to_keep_it_keeps_and_owns_up_to(tmp_path, line):
 
 
 @pytest.mark.parametrize("line", ["don't tell me they forgot!", "tell them I'm well", "never better, thanks", "don't let me know too late", "let Alex know I'm well",
-                                  "don't say that, you're lovely", "what a nice surprise!", "I don't know yet", "I can't find out until Monday", "she says hi"])
+                                  "don't say that, you're lovely", "what a nice surprise!", "it's a surprise how cold it is", "I don't know yet", "I can't find out until Monday", "she says hi",
+                                  "we can't know for sure", "we cannot know until Monday", "we can't find out yet", "you can't know how happy I am",
+                                  "it's not a secret", "it isn't a big secret", "it's no longer a secret", "that's hardly a secret", "we're doing a Secret Santa at work",
+                                  "it's a secret recipe of my gran's", "I don't tell you enough how much I love you", "I never tell you how proud I am",
+                                  "my lips are sealed", "nobody can know for sure", "tell them nothing has changed", "tell Alex it's nothing!", "they say nothing about parking",
+                                  "it's late, not to mention cold", "don't share a room with Alex, he snores", "don't pass on dessert"])
 def test_ordinary_words_are_no_secret(tmp_path, line):
     w = World(tmp_path, "Kim is well!")
     w.text()
@@ -102,11 +118,169 @@ def test_ordinary_words_are_no_secret(tmp_path, line):
     assert len(w.said) == 1
 
 
+def test_what_only_sounds_like_a_secret_is_kept_but_nobody_is_said_to_have_asked(tmp_path):
+    """A pattern can be wrong about what they meant, so the owner hears what is true either way: that it is being kept."""
+    w = World(tmp_path)
+    w.answers = ["TELL", "Kim is engaged!"]
+    w.text()
+    w.back("I have a secret for you: we're engaged")
+    keeps(w, "engaged")
+    assert "say that they answered and that you are keeping it to yourself" in p.SECRET and "asked you that" not in p.SECRET
+
+
 def keeps(w, *given_away):
     """Nothing was passed on, and the owner who asks hears only that they asked for that."""
     assert w.said == [] and w.written == [] and not any("TELL" in prompt for prompt in w.prompts)
     got = w.x.turn(CHAT, OWNER, "did Kim answer?")
     assert p.SECRET in got and not any(words in got for words in given_away), got
+
+
+def test_a_confidence_in_words_no_list_knows_is_weighed_by_the_model_first(tmp_path):
+    w = World(tmp_path)
+    w.judges, w.answers = "**Yes**.", ["TELL", "Kim is in the hospital!"]
+    w.text()
+    w.back("I'm in the hospital, I'd hate for Alex to worry")
+    assert len(w.judged) == 1 and "I'd hate for Alex to worry" in w.judged[0]
+    keeps(w, "hospital")
+    w.x = w.open()                                  # and it is held through a restart
+    keeps(w, "hospital")
+
+
+def test_a_confidence_is_held_for_the_whole_talk_whichever_text_it_answered(tmp_path):
+    w = World(tmp_path)
+    w.text("Are you free on Saturday?")
+    w.back("I am!")
+    w.t[0] += 60
+    w.text("And on Sunday?")
+    w.judges = "YES"
+    w.back("act surprised when he opens it")
+    assert [r["secret"] for r in w.x.rows] == [True, True] and [r["secret"] for r in json.loads(w.path.read_text())] == [True, True]
+
+
+def test_a_confidence_at_the_very_end_of_a_talk_is_still_held(tmp_path):
+    """The weighing comes after the pause, and by then the half hour may be over."""
+    w = World(tmp_path, None)
+    w.text()
+    w.back("I'm well")
+    w.t[0] += p.AFTER - 5
+
+    def judges(prompt):
+        w.t[0] += 60
+        return "YES"
+    w.judges, w.answers, w.prompts[:] = judges, ["TELL", "Kim is in the hospital!"], []
+    w.back("I'm in the hospital, I'd hate for Alex to worry")
+    assert len(w.judged) == 2
+    keeps(w, "hospital")
+
+
+@pytest.mark.parametrize("texts", [["We planned a party. " + "Everyone is coming. " * 100 + "Act surprised when he opens it!"],
+                                   ["Act surprised when he opens it!", *["Everyone is coming."] * (p.LINES + 3)]])
+def test_all_they_wrote_is_weighed_and_not_only_what_is_kept_of_it(tmp_path, texts):
+    w = World(tmp_path)
+    w.judges, w.answers = lambda prompt: "YES" if "Act surprised" in prompt else "NO", ["TELL", "Kim is planning a party!"]
+    w.text()
+    w.back(*texts)
+    keeps(w, "party", "Everyone")
+    assert "Act surprised" not in w.path.read_text()
+
+
+def test_what_it_was_plainly_asked_to_keep_needs_no_weighing(tmp_path):
+    w = World(tmp_path)
+    w.text()
+    w.back("don't tell Alex")
+    assert w.judged == []
+    keeps(w)
+
+
+@pytest.mark.parametrize("says", [None, "", "I am not sure"])
+def test_it_passes_nothing_on_until_it_has_weighed_it(tmp_path, says):
+    """No answer about a confidence is not a no: nothing is chosen, and it is asked again."""
+    w = World(tmp_path)
+    w.judges, w.answers = says, ["TELL", "Kim is well!"]
+    w.text()
+    w.back("I'm well")
+    assert w.said == [] and w.prompts == [] and w.written == [] and len(w.judged) == 1 + len(p.AGAIN)
+    assert w.x.rows[0]["secret"] is False
+
+
+def test_it_is_asked_again_and_then_passes_an_ordinary_answer_on(tmp_path):
+    w = World(tmp_path)
+    left = [None, "NO"]
+    w.judges, w.answers = lambda prompt: left.pop(0), ["TELL", "Kim is well!"]
+    w.text()
+    w.back("I'm well")
+    assert w.said == [(CHAT, "Kim is well!")] and left == []
+
+
+def test_an_owner_who_asks_before_it_was_weighed_has_it_weighed_then(tmp_path):
+    """On a quiet day, or in the first seconds, nothing was chosen yet. A turn told to mind secrets kept every answer back, so it is not left to that."""
+    w = World(tmp_path)
+    w.hush = True
+    w.text()
+    w.back("I'm well")
+    assert w.judged == [] and "“I'm well”" in w.x.turn(CHAT, OWNER, "did Kim answer?")
+    assert "“I'm well”" in w.x.turn(CHAT, OWNER, "what did Kim say?") and len(w.judged) == 1       # once is enough, until they write more
+    w.judges = "YES"
+    w.back("act surprised when he opens it")
+    keeps(w, "surprised", "well")
+    assert json.loads(w.path.read_text())[0]["secret"] is True
+
+
+def test_what_could_not_be_weighed_is_not_quoted_to_the_owners_turn(tmp_path):
+    w = World(tmp_path)
+    w.hush, w.judges = True, None
+    w.text()
+    w.back("I'm well")
+    got = w.x.turn(CHAT, OWNER, "did Kim answer?")
+    assert "I'm well" not in got and p.UNREAD in got and p.CAME.split("{")[0] in got
+    w.judges = "NO"
+    assert "“I'm well”" in w.x.turn(CHAT, OWNER, "did Kim answer?")
+
+
+def test_an_owners_turn_waits_no_longer_than_the_bound_for_a_slow_judge(tmp_path, monkeypatch):
+    monkeypatch.setattr(p, "BOUND", 0.2)
+    w, go = World(tmp_path), threading.Event()
+
+    def judges(prompt):
+        go.wait(5)
+        return "NO"
+    w.hush, w.judges = True, judges
+    w.text()
+    w.back("I'm well")
+    began = time.monotonic()
+    got = w.x.turn(CHAT, OWNER, "did Kim answer?")
+    assert time.monotonic() - began < 1.0
+    assert "I'm well" not in got and p.UNREAD in got
+    go.set()
+    w.x._workers().submit(lambda: None).result(5)   # the late answer lands, and the next turn quotes it
+    assert "“I'm well”" in w.x.turn(CHAT, OWNER, "did Kim answer?")
+
+
+def test_the_loop_is_not_held_up_while_it_is_weighed_for_a_turn(tmp_path):
+    w, free = World(tmp_path), []
+
+    def other():
+        free.append(w.x._lock.acquire(timeout=1))
+        if free[-1]:
+            w.x._lock.release()
+
+    def judges(prompt):
+        t = threading.Thread(target=other)
+        t.start()
+        t.join()
+        return "NO"
+    w.hush, w.judges = True, judges
+    w.text()
+    w.back("I'm well")
+    assert "“I'm well”" in w.x.turn(CHAT, OWNER, "did Kim answer?") and free == [True]
+
+
+def test_a_turn_about_something_else_weighs_nothing(tmp_path):
+    w = World(tmp_path)
+    w.hush = True
+    w.text()
+    w.back("I'm well")
+    assert w.x.turn(CHAT, OWNER, "what's the weather?") is None and w.judged == []
 
 
 def test_a_long_text_is_read_to_its_end_for_dont_tell(tmp_path):
