@@ -43,6 +43,7 @@ log = logging.getLogger("daemons_levels.passing")
 WAIT, AFTER, RECENT, KEPT = 86400.0, 1800.0, 1800.0, 7 * 86400.0    # an answer may come this long after; goes on this long; is fresh; is forgotten
 PAUSE, AGAIN = 45.0, (60.0, 300.0, 900.0)   # they may be writing more; the Tiiny can be busy for minutes, so it is asked again
 CHOICES, LINES, LINE, WHOLE, MOST, ROWS, SHOWN = 3, 12, 300, 8000, 400, 100, 3
+BOUND = 3.0                                 # the longest an owner's turn waits for confidences to be weighed; the rest are UNREAD
 ON_DISK = ("to", "ways", "name", "chat", "words", "asked", "wish", "at", "came", "told", "secret")
 
 # Asked on its own, before the choice: as a part of it, the Tiiny passed most confidences on, and the examples are what it goes by.
@@ -314,8 +315,8 @@ class Passing:
         if sender in self.owners():                 # from any address of their own: the text may have been asked for from another
             with self._lock:
                 shown = self._shown(text)[1]
-            for r in shown:                         # before it is quoted: a turn told to mind secrets kept back every answer, or gave one away
-                self._weigh(r)
+            if shown:                               # before it is quoted: a turn told to mind secrets kept back every answer, or gave one away
+                concurrent.futures.wait([self._workers().submit(self._weigh, r) for r in shown], timeout=BOUND)
             with self._lock:
                 return self._to_owner(text)
         with self._lock:

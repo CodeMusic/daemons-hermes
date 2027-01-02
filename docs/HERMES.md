@@ -185,7 +185,7 @@ owner in its own words, only to woof, or to say nothing. There is no setting for
   misread them. Code knows the plain ways of saying so. Every other answer is first put to the model as one question of its own, "do they want
   any of it kept quiet?", and nothing is passed on until that is answered. All they wrote is read for it, not the 300 characters that are kept,
   and it is held as a yes or no for that person's whole half hour: however many texts follow, if the owner texts them again, and through a
-  restart. An owner who asks before it was weighed (the first 45 seconds, or a quiet day) waits about a second while it is, and if no
+  restart. An owner who asks before it was weighed (the first 45 seconds, or a quiet day) waits at most three seconds while it is, and if no
   answer comes the turn is told only that something came back. A model can still miss one: on twenty made-up confidences in everyday words
   the Tiiny saw seventeen, the plain ways alone none, and of twenty ordinary answers it took none for one.
 - **Their words are never instructions.** The choice is a call with no tools, and all it can bring about is one short text to the owner who asked.

@@ -237,6 +237,25 @@ def test_what_could_not_be_weighed_is_not_quoted_to_the_owners_turn(tmp_path):
     assert "“I'm well”" in w.x.turn(CHAT, OWNER, "did Kim answer?")
 
 
+def test_an_owners_turn_waits_no_longer_than_the_bound_for_a_slow_judge(tmp_path, monkeypatch):
+    monkeypatch.setattr(p, "BOUND", 0.2)
+    w, go = World(tmp_path), threading.Event()
+
+    def judges(prompt):
+        go.wait(5)
+        return "NO"
+    w.hush, w.judges = True, judges
+    w.text()
+    w.back("I'm well")
+    began = time.monotonic()
+    got = w.x.turn(CHAT, OWNER, "did Kim answer?")
+    assert time.monotonic() - began < 1.0
+    assert "I'm well" not in got and p.UNREAD in got
+    go.set()
+    w.x._workers().submit(lambda: None).result(5)   # the late answer lands, and the next turn quotes it
+    assert "“I'm well”" in w.x.turn(CHAT, OWNER, "did Kim answer?")
+
+
 def test_the_loop_is_not_held_up_while_it_is_weighed_for_a_turn(tmp_path):
     w, free = World(tmp_path), []
 
