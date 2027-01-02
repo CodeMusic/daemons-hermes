@@ -107,8 +107,8 @@ text was about what, by id, and never a word of it.
 
 **When a contact answers** (C-858; `plugin/daemons_levels/passing.py`): when somebody answers a text the Owner had RoverByte send, RoverByte
 chooses whether to say so: in its own words, with only a woof, or not at all. It may keep quiet, but a turn in which the Owner asks is told what came
-back, so it never says nothing did; and what it was asked to keep to itself it keeps. `passing.json`, beside `people.json`, holds who was texted and
-whether they answered or asked for it to be kept, never what they wrote.
+back, so it never says nothing did; and what sounds like a confidence it keeps to itself (C-875). `passing.json`, beside `people.json`, holds who was texted and
+whether they answered and whether it is to be kept, never what they wrote.
 
 **Email** (C-769; `docs/HERMES.md` 11): `python3 plugin/mail_setup.py` takes an inbox's app password and tries
 it, `--check` tries those it has, `--remove ADDRESS` takes one out. Restart the gateway after. With none, email is off. RoverByte also emails a
